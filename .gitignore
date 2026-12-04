@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment and secrets — NEVER commit real values
+.env
+.env.*
+!.env.example
+*.local
+.env.vercel
+.vercel/
+.secrets/
+*.pem
+*.key
+
+# Build output and caches
+dist/
+build/
+out/
+coverage/
+.vercel-cache/
+.cache/
+.turbo/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Test artifacts
+.tmp/
+test-results/
+playwright-report/

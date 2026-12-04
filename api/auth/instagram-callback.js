@@ -1,0 +1,146 @@
+/**
+ * GET /api/auth/instagram-callback
+ * Handles Meta's OAuth redirect:
+ *   1. validates the signed state against the HttpOnly cookie (CSRF + replay)
+ *   2. swaps the code for a short-lived token, then a 60-day token
+ *   3. fetches the profile and stores the token ENCRYPTED with ENCRYPTION_KEY
+ */
+
+import { createHandler, parseCookies, sendError, ApiError, badRequest } from '../_lib/http.js';
+import { verifySignedState, encryptSecret } from '../_lib/crypto.js';
+import { exchangeCodeForToken, exchangeForLongLivedToken, getProfile } from '../_lib/meta.js';
+import { getEnv } from '../_lib/env.js';
+import { selectOne, insert, update } from '../_lib/supabase.js';
+import { enforceRateLimit } from '../_lib/rate-limit.js';
+import { createNotification, NOTIFICATION_TYPES } from '../_lib/notifications.js';
+
+const STATE_COOKIE = 'instaflow_oauth_state';
+
+function redirect(res, path, params = {}) {
+  const base = getEnv().baseUrl;
+  const url = new URL(path, base);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  res.statusCode = 302;
+  res.setHeader('Location', url.toString());
+  res.setHeader('Cache-Control', 'no-store');
+  res.end();
+}
+
+export default createHandler({
+  methods: ['GET'],
+  handler: async (req, res) => {
+    try {
+      const url = new URL(req.url, getEnv().baseUrl);
+      const query = url.searchParams;
+
+      if (query.get('error')) {
+        const reason = query.get('error_reason') || query.get('error') || 'access_denied';
+        return redirect(res, '/settings', { instagram: 'error', reason: String(reason).slice(0, 80) });
+      }
+
+      const code = query.get('code');
+      const state = query.get('state');
+      if (!code || !state) throw badRequest('Missing OAuth code or state.');
+
+      enforceRateLimit(req, { max: 20, windowSeconds: 60 });
+
+      const cookies = parseCookies(req);
+      const cookieState = cookies[STATE_COOKIE];
+      if (!cookieState || cookieState !== state) {
+        throw new ApiError(400, 'INVALID_STATE', 'The sign-in attempt expired or did not start here. Please try again.');
+      }
+      const payload = verifySignedState(state);
+      if (!payload || !payload.uid) {
+        throw new ApiError(400, 'INVALID_STATE', 'The sign-in attempt expired. Please connect again.');
+      }
+
+      res.setHeader('Set-Cookie', `${STATE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+
+      // Exchange the one-time code server-side (the app secret never leaves the server).
+      const shortLived = await exchangeCodeForToken(code);
+      const longLived = await exchangeForLongLivedToken(shortLived.accessToken);
+      const profile = await getProfile(longLived.accessToken);
+
+      if (!profile.igUserId) {
+        throw new ApiError(502, 'META_PROFILE_FAILED', 'Instagram did not return a profile for this account.');
+      }
+
+      const expiresAt = new Date(Date.now() + longLived.expiresIn * 1000).toISOString();
+      const existing = await selectOne('instagram_accounts', {
+        ig_user_id: `eq.${profile.igUserId}`,
+        select: 'id,user_id',
+      });
+
+      if (existing && existing.user_id !== payload.uid) {
+        // One Instagram account maps to one InstaFlow user; never silently steal it.
+        throw new ApiError(
+          409,
+          'ACCOUNT_ALREADY_LINKED',
+          'This Instagram account is already connected to another InstaFlow account.'
+        );
+      }
+
+      // Any other account rows for this user are superseded by this connection.
+      await update(
+        'instagram_accounts',
+        { user_id: `eq.${payload.uid}`, ig_user_id: `neq.${profile.igUserId}`, status: 'eq.connected' },
+        { status: 'disconnected', disconnected_at: new Date().toISOString(), access_token_encrypted: null }
+      );
+
+      const record = {
+        user_id: payload.uid,
+        ig_user_id: profile.igUserId,
+        username: profile.username || null,
+        account_type: profile.accountType || null,
+        profile_picture_url: profile.profilePictureUrl || null,
+        followers_count: profile.followersCount,
+        media_count: profile.mediaCount,
+        access_token_encrypted: encryptSecret(longLived.accessToken),
+        token_expires_at: expiresAt,
+        scopes: shortLived.permissions.length ? shortLived.permissions : getEnv().scopes,
+        status: 'connected',
+        last_error: null,
+        last_refreshed_at: new Date().toISOString(),
+        connected_at: new Date().toISOString(),
+      };
+
+      if (existing) {
+        await update('instagram_accounts', { id: `eq.${existing.id}` }, record);
+      } else {
+        await insert('instagram_accounts', record);
+      }
+
+      await createNotification(payload.uid, {
+        type: NOTIFICATION_TYPES.accountConnected,
+        title: `@${profile.username || 'Instagram'} connected`,
+        body: 'Comment automations can now run for this account.',
+        severity: 'success',
+        link: '/settings',
+      });
+
+      // Warn when Instagram did not grant every permission the product needs.
+      const granted = new Set(record.scopes);
+      const missingScopes = getEnv().scopes.filter((scope) => !granted.has(scope));
+      if (missingScopes.length) {
+        await createNotification(payload.uid, {
+          type: NOTIFICATION_TYPES.permissionIssue,
+          title: 'Some Instagram permissions were not granted',
+          body: `Missing: ${missingScopes.join(', ')}. Reconnect and accept all permissions to enable automations.`,
+          severity: 'warning',
+          link: '/settings',
+        });
+      }
+
+      return redirect(res, '/settings', { instagram: 'connected', username: profile.username || '' });
+    } catch (error) {
+      if (error.status && error.status < 500) {
+        return redirect(res, '/settings', {
+          instagram: 'error',
+          reason: (error.code || 'OAUTH_FAILED').toLowerCase(),
+        });
+      }
+      console.error('[oauth] callback failed:', error.name, error.message);
+      return sendError(res, error);
+    }
+  },
+});

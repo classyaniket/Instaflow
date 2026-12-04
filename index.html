@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>InstaFlow</title>
+  <meta name="description" content="InstaFlow turns Instagram comments into private replies using the official Instagram Platform API.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/themes.css">
+  <link rel="stylesheet" href="/css/typography.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/sidebar.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/reels.css">
+  <link rel="stylesheet" href="/css/automation.css">
+  <link rel="stylesheet" href="/css/inbox.css">
+  <link rel="stylesheet" href="/css/analytics.css">
+  <link rel="stylesheet" href="/css/profile.css">
+  <link rel="stylesheet" href="/css/settings.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#app">Skip to main content</a>
+
+  <div id="boot" class="auth-main" style="min-height:100vh">
+    <div class="auth-card" style="text-align:center;border:0;box-shadow:none;background:transparent">
+      <div class="brand" style="justify-content:center">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-name">InstaFlow</span>
+      </div>
+      <p class="text-sm text-muted" style="margin-top:var(--space-3)">Loading your workspace…</p>
+      <div class="progress-track" style="max-width:160px;margin:var(--space-4) auto 0">
+        <div class="progress-bar" style="width:40%"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar navigation"></aside>
+    <div class="sidebar-scrim" aria-hidden="true"></div>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="app-content">
+        <div id="app" tabindex="-1"></div>
+      </main>
+    </div>
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Mobile navigation"></nav>
+  </div>
+
+  <noscript>
+    <div class="auth-main" style="min-height:100vh">
+      <div class="auth-card">
+        <h1 class="page-title">JavaScript is required</h1>
+        <p class="text-sm" style="margin-top:var(--space-3)">InstaFlow is a progressive web app and needs JavaScript enabled to sign you in and manage automations.</p>
+      </div>
+    </div>
+  </noscript>
+</body>
+</html>

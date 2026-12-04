@@ -1,0 +1,262 @@
+# Environment variables
+
+InstaFlow reads **exactly these** variables. There are no aliases, duplicates or
+"public" twins of a secret. The Graph API version and the encryption key each
+exist **once** and are consumed from a single module (`api/_lib/env.js`).
+
+- Secrets are **server-side only**. They are read inside Vercel Functions and are
+  never bundled into browser JavaScript.
+- The browser receives only `SUPABASE_URL` and `SUPABASE_ANON_KEY` (plus the
+  public Graph API version string) at runtime from `/api/config`.
+- `.env.example` contains placeholder values only and is safe to commit. `.env`
+  is git-ignored and must never be committed.
+
+> Reference version pin: **Graph API v27.0** (released 4 November 2026), the
+> latest version at the time of writing. Meta publishes a new version roughly
+> every quarter; always confirm against the
+> [Graph API changelog](https://developers.facebook.com/docs/graph-api/changelog)
+> before changing `META_GRAPH_API_VERSION`.
+
+---
+
+## Quick reference
+
+| Variable | Required | Secret? | Format | Vercel environment |
+| --- | --- | --- | --- | --- |
+| `SUPABASE_URL` | yes | no (public) | `https://<ref>.supabase.co` | All |
+| `SUPABASE_ANON_KEY` | yes | no (public, RLS-protected) | JWT or `sb_publishable_…` | All |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes | **yes** | JWT or `sb_secret_…` | All |
+| `META_APP_ID` | yes | no (public) | numeric string | All |
+| `META_APP_SECRET` | yes | **yes** | 32-char hex string | All |
+| `META_GRAPH_API_VERSION` | yes | no | `MAJOR.MINOR`, e.g. `27.0` | All |
+| `META_REDIRECT_URI` | yes | no | absolute HTTPS URL | All |
+| `META_WEBHOOK_VERIFY_TOKEN` | yes | **yes** | random string, ≥ 16 chars | All |
+| `APP_BASE_URL` | yes | no | HTTPS origin, no trailing slash | All |
+| `APP_ENV` | yes | no | `development` \| `preview` \| `production` | All |
+| `ENCRYPTION_KEY` | yes | **yes** | base64 of 32 bytes (44 chars, ends `=`) | All |
+| `RATE_LIMIT_MAX_REQUESTS` | optional | no | integer, default `60` | All |
+| `RATE_LIMIT_WINDOW_SECONDS` | optional | no | integer, default `60` | All |
+
+---
+
+## 1. `SUPABASE_URL`
+
+- **Purpose:** base URL for Supabase Auth and PostgREST calls (server and browser).
+- **Where to get it:** Supabase Dashboard → your project → **Project Settings → Data API → Project URL**.
+- **Format:** `https://abcdefghijklmnop.supabase.co` (no trailing slash, no `/rest/v1`).
+- **Visibility:** public — it appears in browser requests.
+- **Required:** yes. The app returns a `SETUP_REQUIRED` error and shows a setup screen when it is missing.
+
+## 2. `SUPABASE_ANON_KEY`
+
+- **Purpose:** browser-safe key used by the client for `auth/v1` and RLS-protected `rest/v1` reads.
+- **Where to get it:** Supabase Dashboard → **Project Settings → API Keys** → `anon` / publishable key.
+- **Visibility:** public by design — Row Level Security (see `database/policies.sql`) is what protects data.
+- **Required:** yes.
+
+## 3. `SUPABASE_SERVICE_ROLE_KEY`
+
+- **Purpose:** server-only key used by serverless functions for privileged work: storing encrypted tokens, webhook processing, automation writes.
+- **Where to get it:** Supabase Dashboard → **Project Settings → API Keys** → `service_role` / secret key (reveal it).
+- **Visibility:** **secret**. Never expose it to the browser, never prefix it with `NEXT_PUBLIC_`/`VITE_`, never commit it.
+- **Format:** a long JWT or a key beginning `sb_secret_`.
+- **Required:** yes.
+
+> Rotating this key immediately invalidates existing serverless deployments until
+> you update the variable and redeploy.
+
+## 4. `META_APP_ID`
+
+- **Purpose:** identifies the Meta app in the OAuth authorization URL.
+- **Where to get it:** Meta App Dashboard → **App settings → Basic → App ID**.
+- **Visibility:** public.
+- **Required:** yes.
+
+## 5. `META_APP_SECRET`
+
+- **Purpose:** two jobs, one value — (a) server-side OAuth code exchange, (b) verifying
+  `X-Hub-Signature-256` HMAC on every webhook delivery.
+- **Where to get it:** Meta App Dashboard → **App settings → Basic → App secret** (click *Show*).
+- **Visibility:** **secret**. There is deliberately **no** separate
+  `META_WEBHOOK_APP_SECRET`; duplicating it would create two sources of truth.
+- **Required:** yes.
+
+## 6. `META_GRAPH_API_VERSION` ← version pin
+
+- **Purpose:** the Graph API version used by *every* Instagram request. It is read
+  once in `api/_lib/env.js`, normalised, validated, and exposed as
+  `env.meta.graphVersionLabel` (`v27.0`). `api/_lib/meta.js` builds every URL from it:
+  `https://graph.instagram.com/v27.0/me`.
+- **Value to use:** **`27.0`** — the latest version supported by the Instagram API
+  endpoints this project calls (released 4 November 2026).
+- **Format:** `MAJOR.MINOR`. A leading `v` (`v27.0`) is accepted and normalised.
+  Anything else (`27`, `latest`, `v26`) is rejected at startup.
+- **Guardrails:** versions below **21.0** are rejected because Meta has retired
+  them (`v20.0` was removed on 24 September 2026). Missing values fall back to `27.0`.
+- **Visibility:** public — the version appears in request URLs.
+- **Required:** yes in practice; the default keeps the app working, but pin it
+  explicitly so an upgrade is a deliberate act.
+- **Upgrading:** change the value, redeploy, then check Reels, comments, a manual
+  private reply and webhooks. Meta keeps each version for at least two years;
+  read the changelog's *Available Until* dates rather than calculating them.
+
+## 7. `META_REDIRECT_URI`
+
+- **Purpose:** OAuth callback. Must match the Meta App Dashboard **OAuth Redirect URI**
+  byte-for-byte, otherwise Instagram rejects the authorization with a redirect-URI error.
+- **Format:**
+  - Local: `http://localhost:3000/api/auth/instagram-callback`
+  - Production: `https://<your-project>.vercel.app/api/auth/instagram-callback`
+  - Custom domain: `https://<your-domain>/api/auth/instagram-callback`
+- **Visibility:** public.
+- **Required:** yes.
+
+## 8. `META_WEBHOOK_VERIFY_TOKEN`
+
+- **Purpose:** shared secret for Meta's webhook verification handshake
+  (`hub.mode=subscribe`). You invent it and paste the same string into the Meta
+  webhook **Verify token** field.
+- **Generate:**
+  ```bash
+  openssl rand -hex 32
+  ```
+- **Format:** at least 16 characters; 64 hex characters recommended. Comparison is constant-time.
+- **Visibility:** secret (it is not an API secret, but treat it as one).
+- **Required:** yes — webhook verification fails with 403 without it.
+
+## 9. `APP_BASE_URL`
+
+- **Purpose:** canonical origin used to build post-OAuth redirects and absolute URLs.
+- **Format:** `https://instaflow.example.com` — no trailing slash, no path.
+- **Visibility:** public.
+- **Required:** yes (falls back to `https://$VERCEL_URL` on Vercel if unset, which is a
+  preview hostname; set it explicitly in production).
+
+## 10. `APP_ENV`
+
+- **Purpose:** labels the deployment (`development`, `preview`, `production`) for logs
+  and UI hints. Does not grant privileges.
+- **Required:** yes (defaults to `NODE_ENV`).
+
+## 11. `ENCRYPTION_KEY` ← token encryption
+
+- **Purpose:** master key for **AES-256-GCM** encryption of Instagram access tokens at
+  rest (`api/_lib/crypto.js`). It also seeds the HKDF sub-keys used to sign OAuth
+  state. Without it, no token can be encrypted or decrypted and the API refuses to
+  store a connection.
+- **Format:** **base64 of exactly 32 random bytes** → 44 characters ending in `=`
+  (e.g. `kQ3…9w==`). Anything else is rejected with a setup error.
+- **Generate (pick one):**
+  ```bash
+  # Node (same runtime as Vercel Functions)
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+
+  # OpenSSL
+  openssl rand -base64 32
+
+  # npm script included in this repo
+  npm run keygen
+  ```
+- **Where to put it:** copy the single line of output into Vercel (see below).
+  Never commit it, never paste it into an issue, never put it in browser code.
+- **Visibility:** **secret**.
+- **Required:** yes.
+- **Rotation warning:** changing this value makes every stored token unreadable.
+  Users must reconnect their Instagram account. Planned rotation requires
+  re-encrypting tokens with the old key first (a deliberate maintenance operation,
+  not something the app does automatically).
+- **Loss warning:** if the key is lost, the same is true — tokens must be re-created
+  by reconnecting. Automations and history are unaffected.
+
+## 12. `RATE_LIMIT_MAX_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS`
+
+- **Purpose:** per-instance sliding-window limits used by `api/_lib/rate-limit.js`
+  (defaults **60 requests / 60 seconds**). Sensitive endpoints apply their own
+  stricter limits regardless of these values.
+- **Required:** optional. The defaults are safe; set them only to tighten or loosen.
+- **Caveat:** serverless instances are isolated, so this is a first line of defence,
+  not a global quota.
+
+---
+
+## Where each variable goes in Vercel
+
+1. Open **Vercel → your project → Settings → Environment Variables**.
+2. Choose **Add New**.
+3. Enter the **exact** name (copy from the table above — the code matches it case-sensitively).
+4. Paste the value.
+5. Select environments: **Production**, **Preview**, **Development** (at minimum Production).
+6. Click **Save**.
+7. **Deployments → ⋯ → Redeploy** (environment changes only take effect on a new deployment).
+
+Vercel CLI equivalent:
+
+```bash
+vercel env add ENCRYPTION_KEY production
+# paste the generated base64 key when prompted, then:
+vercel --prod
+```
+
+Repeat for each variable, or import a `.env` file once with
+`vercel env pull` / the dashboard's bulk editor. `.env` stays local and ignored.
+
+### Does changing a variable require a redeploy?
+
+| Change | Redeploy needed? |
+| --- | --- |
+| Any variable added, edited or removed | **Yes** — functions read `process.env` at invocation from the deployment's snapshot |
+| Same value re-saved | Yes, to be safe |
+| `META_REDIRECT_URI` changed | Yes, **and** update the Meta App Dashboard redirect URI |
+| `META_GRAPH_API_VERSION` changed | Yes, then re-test media, comments, private replies |
+| `META_WEBHOOK_VERIFY_TOKEN` changed | Yes, **and** update the Meta webhook Verify token |
+| `ENCRYPTION_KEY` changed | Yes — and every connected account must reconnect |
+
+---
+
+## Setup order (follow it exactly)
+
+1. **Supabase project** → copy `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+2. **Run the SQL** in `database/` in order: `schema.sql`, `policies.sql`, `indexes.sql`
+   (optionally `seed.sql` in development only).
+3. **Meta app** → add the *Instagram* product with **Instagram Login**, copy
+   `META_APP_ID` and `META_APP_SECRET`.
+4. **Choose the Graph API version** → set `META_GRAPH_API_VERSION=27.0`
+   (see `docs/instagram-setup.md`).
+5. **Pick the webhook verify token** → `openssl rand -hex 32` → `META_WEBHOOK_VERIFY_TOKEN`.
+6. **Generate the encryption key** → `npm run keygen` → `ENCRYPTION_KEY`.
+7. **Set `APP_BASE_URL`** and `APP_ENV`.
+8. **Deploy to Vercel** (so the URL exists), then set `META_REDIRECT_URI` to
+   `https://<deployment>/api/auth/instagram-callback` and redeploy.
+9. **Register** that redirect URI in the Meta App Dashboard and add the webhook
+   callback `https://<deployment>/api/webhooks/instagram` with the verify token.
+10. **Test**: sign in → connect Instagram → create and activate an automation →
+    comment the keyword from another account → confirm the result in
+    Home/Activity.
+
+Order matters: the redirect URI cannot be registered before the deployment exists,
+and the webhook handshake fails without `META_WEBHOOK_VERIFY_TOKEN`.
+
+---
+
+## Local development
+
+```bash
+cp .env.example .env       # then fill in real values locally
+npm run dev                # scripts/dev-server.js: static + /api on :3000
+# or: npm run dev:vercel
+```
+
+`.env` is ignored by git and loaded automatically by the dev server. Use a
+**separate** `ENCRYPTION_KEY` for local work — never copy the production key onto
+a shared or public machine (and never the reverse into a preview environment you
+do not control).
+
+---
+
+## Validation behaviour
+
+`getEnv()` is called by every privileged endpoint. If something is missing or
+malformed it throws `ConfigError` (`code: SETUP_REQUIRED`) and the endpoint returns
+HTTP **503** with the missing variable names — no secret values, no stack trace.
+`/api/config` reports the same status so the UI can show a setup screen instead of
+pretending to work.

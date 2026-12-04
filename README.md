@@ -1,1 +1,258 @@
-# Instaflow
+# InstaFlow
+
+A mobile-first Instagram automation PWA. When someone comments a keyword you chose,
+InstaFlow sends **one** private reply through Meta's official Instagram Platform API —
+no scraping, no unofficial endpoints, no Instagram passwords.
+
+![status](https://img.shields.io/badge/Instagram_Graph_API-v27.0-635BFF)
+![stack](https://img.shields.io/badge/stack-vanilla_ESM_%2B_Vercel_%2B_Supabase-16A36A)
+
+## Product overview
+
+| | |
+| --- | --- |
+| **Problem** | Creators lose sales when people comment "link" and never get a reply. |
+| **Solution** | Keyword → private reply automations, created in a few taps, with real execution history. |
+| **Login model** | Instagram API with Instagram Login (`graph.instagram.com`), no Facebook Page required. |
+| **Data model** | Supabase Auth + PostgreSQL with Row Level Security. |
+| **Hosting** | Vercel static site + Node serverless functions. |
+
+InstaFlow is an independent product, not affiliated with Meta or Instagram.
+
+## Features
+
+- **Home dashboard** — connection status, comments processed, private replies sent,
+  failures, active automations, recent activity, notifications, setup checklist.
+  New accounts see real zeros, never invented numbers.
+- **Reels** — media from the connected account, with per-media automation state and
+  a comments viewer that can send a manual private reply.
+- **Automation builder** — name, media picker, keyword chips, four matching rules,
+  private reply text, optional https resource link, live preview, draft or activate.
+- **Automation detail** — reply preview, keywords, media, stats and real execution
+  history (sent / failed / skipped with Meta's error).
+- **Comment → private reply workflow** — signed webhook, event deduplication,
+  Graph re-verification of the comment, 7-day window check, one reply per comment.
+- **Inbox** — conversations and messages Instagram exposes, with the 24-hour
+  messaging window enforced and explained.
+- **Analytics** — replies sent, failures, per-automation performance, time series,
+  date ranges, clearly labelled as InstaFlow-recorded activity.
+- **Notifications** — persisted server-side (reply outcomes, token expiry,
+  permission problems), mark read / mark all / delete.
+- **Search** — debounced search over automations, conversations, activity and media.
+- **Settings** — profile, email change, password reset, theme (light/dark/system),
+  Instagram connection, notification preferences, automation defaults, JSON export.
+- **Auth** — Supabase signup, login, logout, password reset, session restore.
+- **PWA** — manifest, generated icons, service worker caching only static assets,
+  offline fallback, update prompt.
+- **Security** — AES-256-GCM token encryption with HKDF sub-keys, HMAC webhook
+  verification, signed OAuth state, RLS on every user table, column-level grants,
+  constant-time comparisons, rate limiting, safe error envelopes.
+
+## Technology stack
+
+- HTML5, CSS3 (custom properties, light/dark/system), vanilla JavaScript ES modules
+- Node.js serverless functions on Vercel (`/api`)
+- Supabase Auth + PostgreSQL + Row Level Security
+- Official Instagram Platform API (Instagram Login) — **pinned to Graph API v27.0**
+- No runtime npm dependencies, no build step, no framework
+
+## Required files and structure
+
+```text
+.
+├── index.html                  app shell (dashboard)
+├── login.html                  sign in
+├── signup.html                 create account
+├── reset-password.html         request + complete a password reset
+├── privacy.html                privacy policy
+├── terms.html                  terms of service
+├── manifest.json               PWA manifest
+├── service-worker.js           static-only cache + offline fallback
+├── offline.html                offline screen
+├── vercel.json                 rewrites, headers, function limits
+├── package.json                scripts (no dependencies)
+├── .gitignore                  ignores .env and secret files
+├── .env.example                placeholders only
+├── assets/
+│   ├── icons/                  favicon.svg, 192/512/maskable/apple PNG
+│   ├── images/                 social + placeholder images
+│   └── logo/                   horizontal logo
+├── css/                        16 stylesheets (tokens → components → pages → themes)
+├── js/
+│   ├── app.js config.js router.js state.js auth.js supabase.js
+│   ├── api-client.js instagram.js notifications.js theme.js utilities.js
+│   ├── components/             sidebar, navbar, modal, toast, dropdown, loading, empty-state
+│   └── pages/                  home, reels, automations, automation-editor, inbox,
+│                               analytics, profile, notifications, search, settings
+├── api/
+│   ├── config.js               public runtime configuration
+│   ├── auth/                   instagram-connect, instagram-callback, disconnect
+│   ├── instagram/              get-account, get-media, get-comments,
+│   │                           create-private-reply, send-message
+│   ├── webhooks/instagram.js   Meta verification + signed delivery
+│   ├── automations/            create, update, delete, toggle, list
+│   ├── analytics/overview.js
+│   └── _lib/                   env, http, crypto, supabase, meta, auth,
+│                               validation, keywords, rate-limit, notifications,
+│                               webhook-processor
+├── database/                   schema.sql, policies.sql, indexes.sql, seed.sql
+├── docs/                       installation, environment-variables, instagram-setup,
+│                               supabase-setup, deployment, troubleshooting
+├── scripts/                    verify-project.js, generate-icons.py
+└── tests/                      keyword, validation, crypto, env, webhook, auth suites
+```
+
+Everything listed in the original specification is present (82 required files),
+plus `offline.html`, `api/config.js`, `api/_lib/*`, `scripts/*` and `tests/*`, which
+are documented below.
+
+### Additional files and why
+
+| File | Reason |
+| --- | --- |
+| `api/_lib/*` | Shared server modules (env validation, crypto, Meta client, Supabase REST, auth, rate limit, webhook processor). Keeping them out of `api/` route paths prevents Vercel from deploying them as public endpoints. |
+| `api/config.js` | Public runtime config so secrets are never inlined into static JS and no build step is needed. |
+| `offline.html` | Service-worker offline fallback required by the PWA requirement. |
+| `scripts/verify-project.js` | Automated verification of the 82 files, imports, secrets and env hygiene. |
+| `scripts/dev-server.js` | Local static + `/api` server so `npm run dev` works without the Vercel CLI. It executes the real handlers — nothing is mocked. |
+| `scripts/generate-icons.py` | Reproducible PNG icon generation (no design tooling needed). |
+| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth). |
+
+## Local setup
+
+```bash
+git clone https://github.com/<owner>/Instaflow.git
+cd Instaflow
+npm install          # no dependencies; validates package.json
+cp .env.example .env # then fill in values
+npm run dev          # http://localhost:3000 (static + /api via scripts/dev-server.js)
+npm run dev:vercel   # optional: vercel dev, if you have the CLI and a linked project
+npm test             # 47 tests
+npm run check        # static verification
+```
+
+Full walkthrough: [`docs/installation.md`](docs/installation.md).
+
+## Environment variables
+
+One `META_GRAPH_API_VERSION`, one `ENCRYPTION_KEY`, no duplicates, no aliases.
+Set `META_GRAPH_API_VERSION=27.0`.
+
+| Variable | Secret | Notes |
+| --- | --- | --- |
+| `SUPABASE_URL` | no | project URL |
+| `SUPABASE_ANON_KEY` | no | RLS-protected browser key |
+| `SUPABASE_SERVICE_ROLE_KEY` | **yes** | server only |
+| `META_APP_ID` | no | from the Meta app |
+| `META_APP_SECRET` | **yes** | OAuth + webhook HMAC |
+| `META_GRAPH_API_VERSION` | no | `27.0` |
+| `META_REDIRECT_URI` | no | must match Meta exactly |
+| `META_WEBHOOK_VERIFY_TOKEN` | **yes** | `openssl rand -hex 32` |
+| `APP_BASE_URL` | no | HTTPS origin |
+| `APP_ENV` | no | `production` / `preview` / `development` |
+| `ENCRYPTION_KEY` | **yes** | base64 of 32 bytes |
+| `RATE_LIMIT_MAX_REQUESTS` | no | default 60 |
+| `RATE_LIMIT_WINDOW_SECONDS` | no | default 60 |
+
+The Graph API version is validated at boot: `27.0` and `v27.0` are accepted and
+normalised, retired versions (< `21.0`) are rejected, and every Instagram request
+inherits the configured value.
+
+Complete reference (formats, generation, setup order, Vercel location, redeploy
+rules): [`docs/environment-variables.md`](docs/environment-variables.md).
+
+### Generate the encryption key
+
+```bash
+npm run keygen
+# node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# openssl rand -base64 32
+```
+
+Put the output in `ENCRYPTION_KEY` **server-side only**:
+
+Vercel → Project → **Settings → Environment Variables** → **Add New** →
+Name `ENCRYPTION_KEY`, value = the 44-character base64 string → select
+Production (and Preview) → **Save** → **Deployments → Redeploy**.
+
+Never commit it. `.env` and secret files are git-ignored; `.env.example` has an
+empty placeholder.
+
+## Instagram requirements
+
+- Instagram **Business or Creator** account (personal accounts are unsupported).
+- Meta app with the **Instagram** product using **Instagram Login**.
+- OAuth redirect URI `https://<deployment>/api/auth/instagram-callback`.
+- Webhook URL `https://<deployment>/api/webhooks/instagram`, fields `comments` + `messages`.
+- Access levels: Standard Access for your own accounts; **Advanced Access + App
+  Review + business verification** to serve other people's accounts. `comments`
+  webhooks require Advanced Access.
+
+Details: [`docs/instagram-setup.md`](docs/instagram-setup.md).
+
+## GitHub workflow
+
+```bash
+git checkout -b feature/instaflow
+git add .
+git commit -m "feat: InstaFlow Instagram automation PWA"
+git push -u origin feature/instaflow
+gh pr create --fill
+```
+
+Merge after review; every push to `main` triggers a Vercel production deployment.
+
+## Vercel deployment
+
+1. Import the repository (framework preset **Other**, no build command).
+2. Add the environment variables.
+3. Deploy, copy the URL.
+4. Set `APP_BASE_URL` and `META_REDIRECT_URI` to that URL, redeploy.
+5. Add the redirect URI in the Meta dashboard.
+6. Configure the webhook URL + verify token in Meta, subscribe to `comments` and `messages`.
+7. Run the 14 post-deploy checks in [`docs/deployment.md`](docs/deployment.md).
+
+## PWA installation
+
+- Android/Chrome: menu → **Install app** (or the in-app install prompt after visiting twice).
+- iOS/Safari: Share → **Add to Home Screen** (uses `apple-touch-icon.png`).
+- The service worker caches only the static shell; API responses, sessions and
+  tokens are never cached.
+
+## Known limitations (by design, and by Meta)
+
+| Limitation | Reality |
+| --- | --- |
+| Follower verification | **Not possible** with the official API. InstaFlow does not fake it. A follow prompt may be included in reply text but is never verified. |
+| Private reply window | 7 days after the comment, and only one private reply per comment. |
+| DM window | Standard replies only within 24 hours of the customer's last message. |
+| Personal accounts | Not supported by the Instagram Platform API. |
+| Comment webhooks | Require Advanced Access and public media. |
+| Token revocation | Instagram Login has no revocation endpoint; disconnecting deletes the stored token, and users revoke in Instagram settings. |
+| Dormant tokens | Auto-refresh happens on API traffic, so untouched accounts can lapse after 60 days. |
+| Rate limits | Meta limits are account/tier dependent; failures are surfaced, not hidden. |
+| Mobile WebView support | PWA install requires a real browser on HTTPS. |
+
+## Documentation
+
+- [Installation](docs/installation.md)
+- [Environment variables](docs/environment-variables.md)
+- [Instagram / Meta setup](docs/instagram-setup.md)
+- [Supabase setup](docs/supabase-setup.md)
+- [Deployment](docs/deployment.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
+## Testing
+
+```bash
+npm test        # 47 unit tests: keyword matching, validation, crypto, env, webhook, auth
+npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan
+```
+
+Tests cover pure logic and security primitives; they do not call Meta or Supabase,
+so a green run does not mean the live integration is approved. Use the post-deploy
+checklist for that.
+
+## License
+
+Proprietary — all rights reserved unless the repository states otherwise.

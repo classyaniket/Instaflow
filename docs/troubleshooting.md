@@ -1,0 +1,179 @@
+# Troubleshooting
+
+Every error below is one the code actually produces. Where the message differs,
+trust the message in the UI/response — `code` is always included.
+
+## Setup and configuration
+
+### The app shows "InstaFlow is not configured yet"
+
+`/api/config` returned `configured: false`. The screen lists the missing variable
+names. Add them in Vercel and **redeploy** (see `docs/environment-variables.md`).
+
+### API returns `503 SETUP_REQUIRED`
+
+A required variable is missing or malformed. The `details.missing` /
+`details.invalid` arrays name them. Common causes:
+
+- `ENCRYPTION_KEY` is not base64 of 32 bytes (must be 44 chars ending `=`).
+- `SUPABASE_URL` has a trailing slash or a path (`/rest/v1`).
+- `SUPABASE_SERVICE_ROLE_KEY` is the publishable key instead of the secret key.
+- `META_GRAPH_API_VERSION` is `27` instead of `27.0` (rejected on purpose).
+
+### "ENCRYPTION_KEY must be the base64 encoding of exactly 32 bytes"
+
+Regenerate and paste the **single line** of output:
+
+```bash
+npm run keygen
+# or
+openssl rand -base64 32
+```
+
+Do not wrap it in quotes in the Vercel UI, and do not add whitespace or comments.
+
+## Instagram connection
+
+### Meta shows "URL Blocked" / redirect URI mismatch
+
+`META_REDIRECT_URI` must match the Meta dashboard entry byte-for-byte:
+scheme, host, path, trailing slash. Fix both sides, redeploy if the variable changed.
+
+### "The sign-in attempt expired or did not start here" (`INVALID_STATE`)
+
+The signed state cookie was missing or older than 10 minutes. Causes: clicking a
+stale login URL, blocking cookies, or a Safari/ITP privacy setting. Start the
+connect flow again from Settings.
+
+### `ACCOUNT_ALREADY_LINKED`
+
+One Instagram account can belong to only one InstaFlow user. Disconnect it from the
+original account first. The check is enforced by a unique constraint.
+
+### "Your Instagram session expired. Reconnect your account." (`INSTAGRAM_RECONNECT_REQUIRED`)
+
+The 60-day long-lived token passed its expiry or Meta rejected it. Click
+**Reconnect** in Settings. Tokens refresh automatically only when API traffic
+occurs within the last 7 days of validity, so a dormant account can expire.
+
+### "This action requires an Instagram permission your connection does not have yet."
+
+A permission was declined during authorization, or the app lacks Advanced Access.
+Check Settings → Permissions, reconnect and accept all scopes. Serving accounts you
+do not own requires App Review.
+
+## Data loading
+
+### Reels is empty but the account has posts
+
+- The API returns only media for the authorized account. Confirm the connected
+  username in Settings.
+- Private accounts receive no comment webhooks; only professional accounts work.
+- Check the error banner — Instagram errors are surfaced verbatim
+  (e.g. rate limit `#4`, or `#100` parameter messages).
+
+### Webhook never fires
+
+1. Meta app must be **Live** (Development mode only delivers to accounts with a role).
+2. Callback URL must be public HTTPS, `/api/webhooks/instagram`.
+3. Verify token must equal `META_WEBHOOK_VERIFY_TOKEN`.
+4. Fields `comments` (and `messages`) must be subscribed.
+5. `comments` webhooks require **Advanced Access**.
+6. The user's media must be public; private accounts are excluded.
+7. Confirm delivery attempts in the Meta dashboard and rows in `webhook_events`.
+
+### Webhook returns 401 `INVALID_SIGNATURE`
+
+`META_APP_SECRET` is wrong or belongs to a different app. Meta signs the **raw**
+body; the handler verifies either the raw bytes or their JSON re-serialization — a
+mismatch means the secret itself is wrong. Rotate/update the variable and redeploy.
+
+### The same comment triggered two DMs
+
+It should not: `webhook_events.event_key` is unique, and a partial unique index on
+`automation_logs (instagram_account_id, comment_id)` blocks a second reply. If you
+see this, the index is missing — re-run `database/indexes.sql`.
+
+### Comment matched but no private reply was sent
+
+Check the log status and error:
+
+| Status | Meaning |
+| --- | --- |
+| `ignored` + no keyword match | the comment text did not satisfy the matching rule |
+| `ignored` + no automation | automation is paused or belongs to another media |
+| `skipped` + window expired | comment is older than 7 days |
+| `failed` | Meta rejected the send; `error_message` holds its reason |
+
+Common Meta rejections: recipient not eligible for DMs, messaging restrictions on
+the account, rate limiting, or a token that needs reconnecting.
+
+### Inbox composer says the 24-hour window is closed
+
+By design. Instagram allows a business to reply within 24 hours of the customer's
+last message. Longer windows need the human-agent tag and additional approval,
+which this project intentionally does not implement.
+
+## Authentication
+
+### "Invalid login credentials"
+
+Wrong password, or the account was created in another Supabase project. Passwords
+are managed by Supabase Auth; use the password reset flow.
+
+### "Email not confirmed"
+
+Supabase is configured to require email confirmation. Open the link in the email,
+or turn off *Confirm email* in Supabase for local development only.
+
+### Password reset link does nothing
+
+The link must land on `/reset-password.html`. Check Supabase →
+Authentication → URL Configuration → Redirect URLs include
+`https://<deployment>/reset-password.html` (and `http://localhost:3000/**` locally).
+
+### Signed out unexpectedly
+
+Access tokens last one hour and refresh automatically. A 401 during a refresh
+clears the session and redirects to login. If it happens constantly, confirm the
+anon key matches the project.
+
+## Security-related behaviour
+
+### `instagram_accounts` returns a permission error for `access_token_encrypted`
+
+That is correct: the column is revoked from `authenticated` on purpose. Only
+serverless functions with the service-role key can read it.
+
+### Service worker caching user data?
+
+It does not cache `/api/` or cross-origin responses, and only static assets are in
+`STATIC_CACHE`. Verify in DevTools → Application → Cache Storage. To wipe:
+DevTools → Application → Clear site data, or post `CLEAR_CACHES` to the worker.
+
+## Local development
+
+### `vercel dev` returns 404 for `/api/...`
+
+Use `vercel dev`, not a static file server. The API lives in serverless functions.
+
+### Webhooks cannot reach `localhost`
+
+Instagram requires public HTTPS. Use a tunnel (`ngrok http 3000`) and update the
+Meta webhook URL temporarily, or test on a preview deployment.
+
+### `npm test` fails with "Cannot find module tests/"
+
+Use the repo script (`npm test`), which expands to `node --test tests/*.test.js`
+on Node 20+.
+
+## Checking health quickly
+
+```bash
+curl -s https://<deployment>/api/config | jq
+curl -s -o /dev/null -w "%{http_code}\n" https://<deployment>/api/instagram/get-account   # 401 without auth
+curl -s "https://<deployment>/api/webhooks/instagram?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1"  # 403
+```
+
+Logs: Vercel → Deployments → Functions → your function. Server logs never include
+tokens, secrets or request bodies — only error names and safe messages.

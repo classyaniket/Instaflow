@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create account · InstaFlow</title>
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/themes.css">
+  <link rel="stylesheet" href="/css/typography.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <main class="auth-layout">
+    <aside class="auth-aside">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-name">InstaFlow</span>
+      </div>
+      <h1>Start replying to comments automatically.</h1>
+      <p>Create an account, connect your professional Instagram account, and set up your first keyword-to-private-reply automation in a few minutes.</p>
+      <div class="auth-feature-list">
+        <div class="auth-feature"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg><span>Official Meta permissions only.</span></div>
+        <div class="auth-feature"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg><span>Works on mobile as an installable PWA.</span></div>
+        <div class="auth-feature"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg><span>Clear errors when Instagram blocks an action.</span></div>
+      </div>
+    </aside>
+
+    <section class="auth-main">
+      <div class="auth-card">
+        <div class="auth-card-header">
+          <h2>Create your account</h2>
+          <p>Free to start. You will connect Instagram after signing up.</p>
+        </div>
+
+        <div id="auth-alert" class="auth-alert" hidden></div>
+
+        <form class="auth-form" id="signup-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="full-name">Name</label>
+            <input class="input" id="full-name" name="fullName" type="text" autocomplete="name" maxlength="120" placeholder="Your name">
+          </div>
+          <div class="field">
+            <label class="field-label" for="email">Email</label>
+            <input class="input" id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+          </div>
+          <div class="field">
+            <label class="field-label" for="password">Password</label>
+            <div class="password-field">
+              <input class="input" id="password" name="password" type="password" autocomplete="new-password" required
+                minlength="8" placeholder="At least 8 characters" aria-describedby="password-hint">
+              <button class="toggle-visibility" type="button" data-toggle-password="password" aria-label="Show password">Show</button>
+            </div>
+            <div class="password-meter" id="password-meter" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </div>
+            <p class="field-hint" id="password-hint">Use 8+ characters. A longer passphrase is stronger than a short complex one.</p>
+          </div>
+          <label class="checkbox-row text-sm">
+            <input type="checkbox" id="accept-terms" required>
+            <span>I agree to the <a class="link" href="/terms.html">terms of service</a> and <a class="link" href="/privacy.html">privacy policy</a>.</span>
+          </label>
+          <button class="btn btn-primary btn-lg btn-block" type="submit" data-submit>Create account</button>
+        </form>
+
+        <div class="auth-footer">Already have an account? <a class="link" href="/login.html">Sign in</a></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { loadConfig } from '/js/config.js';
+    import { initSession } from '/js/supabase.js';
+    import { register } from '/js/auth.js';
+    import { initTheme } from '/js/theme.js';
+
+    const alertBox = document.getElementById('auth-alert');
+    const form = document.getElementById('signup-form');
+    const submit = form.querySelector('[data-submit]');
+    const password = form.password;
+    const meter = document.getElementById('password-meter');
+
+    initTheme();
+    try {
+      await loadConfig();
+    } catch {
+      alertBox.hidden = false;
+      alertBox.className = 'alert alert-warning auth-alert';
+      alertBox.textContent = 'InstaFlow is not configured yet. Please contact the site owner.';
+      submit.disabled = true;
+    }
+
+    const existing = await initSession().catch(() => null);
+    if (existing) location.replace('/home');
+
+    function showAlert(message, type = 'danger') {
+      alertBox.hidden = false;
+      alertBox.className = `alert alert-${type} auth-alert`;
+      alertBox.textContent = message;
+    }
+
+    function scorePassword(value) {
+      let score = 0;
+      if (value.length >= 8) score += 1;
+      if (value.length >= 12) score += 1;
+      if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1;
+      if (/\\d/.test(value) || /[^\\w\\s]/.test(value)) score += 1;
+      return score;
+    }
+
+    password.addEventListener('input', () => {
+      const score = scorePassword(password.value);
+      meter.querySelectorAll('span').forEach((bar, index) => {
+        bar.className = index < score ? (score <= 2 ? 'is-weak' : score === 3 ? 'is-medium' : 'is-strong') : '';
+      });
+    });
+
+    form.querySelectorAll('[data-toggle-password]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.togglePassword);
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        button.textContent = show ? 'Hide' : 'Show';
+      });
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      alertBox.hidden = true;
+      const email = form.email.value.trim();
+      const name = form.fullName.value.trim();
+      const pass = password.value;
+
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) return showAlert('Enter a valid email address.');
+      if (pass.length < 8) return showAlert('Password must be at least 8 characters.');
+      if (!form.querySelector('#accept-terms').checked) return showAlert('Please accept the terms to continue.');
+
+      submit.disabled = true;
+      submit.classList.add('is-loading');
+      try {
+        const result = await register(email, pass, name);
+        if (result.needsEmailConfirmation) {
+          showAlert('Check your inbox for a confirmation link, then sign in.', 'success');
+          form.reset();
+          meter.querySelectorAll('span').forEach((bar) => bar.removeAttribute('class'));
+        } else {
+          location.replace('/home');
+        }
+      } catch (error) {
+        showAlert(error.message || 'Could not create the account.');
+      } finally {
+        submit.disabled = false;
+        submit.classList.remove('is-loading');
+      }
+    });
+  </script>
+</body>
+</html>

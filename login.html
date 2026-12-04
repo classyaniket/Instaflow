@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · InstaFlow</title>
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/themes.css">
+  <link rel="stylesheet" href="/css/typography.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <main class="auth-layout">
+    <aside class="auth-aside">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-name">InstaFlow</span>
+      </div>
+      <h1>Turn comments into conversations.</h1>
+      <p>Connect an Instagram professional account, choose a keyword, and send one private reply when someone comments it — using Meta's official API.</p>
+      <div class="auth-feature-list">
+        <div class="auth-feature"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg><span>No Instagram password, ever — official OAuth only.</span></div>
+        <div class="auth-feature"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg><span>Access tokens encrypted at rest with AES-256-GCM.</span></div>
+        <div class="auth-feature"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg><span>Real execution history — never simulated success.</span></div>
+      </div>
+    </aside>
+
+    <section class="auth-main">
+      <div class="auth-card">
+        <div class="auth-card-header">
+          <h2>Welcome back</h2>
+          <p>Sign in to manage your Instagram automations.</p>
+        </div>
+
+        <div id="auth-alert" class="auth-alert" hidden></div>
+
+        <form class="auth-form" id="login-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="email">Email</label>
+            <input class="input" id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+          </div>
+          <div class="field">
+            <label class="field-label" for="password">Password</label>
+            <div class="password-field">
+              <input class="input" id="password" name="password" type="password" autocomplete="current-password" required placeholder="Your password">
+              <button class="toggle-visibility" type="button" data-toggle-password="password" aria-label="Show password">Show</button>
+            </div>
+          </div>
+          <div class="auth-links">
+            <span></span>
+            <a class="link" href="/reset-password.html">Forgot password?</a>
+          </div>
+          <button class="btn btn-primary btn-lg btn-block" type="submit" data-submit>Sign in</button>
+        </form>
+
+        <div class="auth-footer">
+          New to InstaFlow? <a class="link" href="/signup.html">Create an account</a>
+        </div>
+        <div class="auth-meta">By continuing you agree to the <a class="link" href="/terms.html">terms</a> and <a class="link" href="/privacy.html">privacy policy</a>.</div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { loadConfig } from '/js/config.js';
+    import { initSession } from '/js/supabase.js';
+    import { login, safeNextPath } from '/js/auth.js';
+    import { initTheme } from '/js/theme.js';
+
+    const params = new URLSearchParams(location.search);
+    const alertBox = document.getElementById('auth-alert');
+    const form = document.getElementById('login-form');
+    const submit = form.querySelector('[data-submit]');
+
+    function showAlert(message, type = 'danger') {
+      alertBox.hidden = false;
+      alertBox.className = `alert alert-${type} auth-alert`;
+      alertBox.innerHTML = `<div>${message}</div>`;
+    }
+
+    initTheme();
+
+    try {
+      await loadConfig();
+    } catch (error) {
+      showAlert('InstaFlow is not configured yet. Please contact the site owner.', 'warning');
+      submit.disabled = true;
+    }
+
+    if (params.get('confirmed') === '1') {
+      showAlert('Email confirmed. You can sign in now.', 'success');
+    }
+    if (params.get('error') === 'auth') {
+      showAlert('That sign-in link is invalid or expired. Please try again.', 'danger');
+    }
+
+    const existing = await initSession().catch(() => null);
+    if (existing) {
+      location.replace(safeNextPath(params.get('next')));
+    }
+
+    form.querySelectorAll('[data-toggle-password]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.togglePassword);
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        button.textContent = show ? 'Hide' : 'Show';
+        button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      });
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      alertBox.hidden = true;
+      const email = form.email.value.trim();
+      const password = form.password.value;
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        showAlert('Enter a valid email address.');
+        return;
+      }
+      if (password.length < 8) {
+        showAlert('Passwords are at least 8 characters.');
+        return;
+      }
+
+      submit.disabled = true;
+      submit.classList.add('is-loading');
+      try {
+        await login(email, password);
+        location.replace(safeNextPath(params.get('next')));
+      } catch (error) {
+        showAlert(error.message || 'Could not sign in.');
+      } finally {
+        submit.disabled = false;
+        submit.classList.remove('is-loading');
+      }
+    });
+  </script>
+</body>
+</html>
