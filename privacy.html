@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · InstaFlow</title>
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/themes.css">
+  <link rel="stylesheet" href="/css/typography.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <style>
+    .legal { width: min(760px, 100%); margin: 0 auto; padding: var(--space-10) var(--space-5) var(--space-16); }
+    .legal h1 { margin-bottom: var(--space-2); }
+    .legal h2 { margin-top: var(--space-8); margin-bottom: var(--space-2); font-size: var(--text-lg); }
+    .legal p, .legal li { color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.7; }
+    .legal ul { padding-left: var(--space-5); margin: var(--space-3) 0; }
+    .legal code { background: var(--color-surface-sunken); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
+    .legal-nav { display: flex; gap: var(--space-3); margin-bottom: var(--space-8); font-size: var(--text-sm); }
+  </style>
+</head>
+<body>
+  <main class="legal">
+    <div class="brand" style="padding-left:0">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-name">InstaFlow</span>
+    </div>
+
+    <nav class="legal-nav">
+      <a class="link" href="/privacy.html">Privacy</a>
+      <a class="link" href="/terms.html">Terms</a>
+      <a class="link" href="/"><!-- dashboard -->Open app</a>
+    </nav>
+
+    <h1>Privacy policy</h1>
+    <p class="text-xs text-muted">Last updated: 4 December 2026. This document describes how this InstaFlow deployment handles data. Review it with qualified counsel before operating publicly.</p>
+
+    <h2>1. What InstaFlow is</h2>
+    <p>InstaFlow is a progressive web application that helps the owner of an Instagram professional account reply privately when someone comments a chosen keyword. It uses Meta's official Instagram Platform API. InstaFlow never asks for, receives or stores your Instagram password.</p>
+
+    <h2>2. Data we store</h2>
+    <ul>
+      <li><strong>Account data:</strong> your email address and the display name you choose, handled by Supabase Auth.</li>
+      <li><strong>Instagram connection data:</strong> professional account id, username, account type, profile picture URL, follower and media counts, the granted permissions, token expiry, and an <strong>encrypted</strong> access token.</li>
+      <li><strong>Product data:</strong> automations you create (name, keywords, matching rule, reply text, optional resource link, media id), execution history, webhook deliveries, and the conversations/messages Instagram makes available to the app.</li>
+      <li><strong>Preferences:</strong> theme, notification and automation defaults.</li>
+    </ul>
+
+    <h2>3. How the Instagram access token is protected</h2>
+    <p>Tokens are encrypted with AES-256-GCM before they are written to the database. The key is supplied through the server-only environment variable <code>ENCRYPTION_KEY</code> and never reaches the browser. The token column is not readable by browser clients even with a crafted query, because column-level privileges and Row Level Security restrict it. Webhook deliveries are authenticated with Meta's <code>X-Hub-Signature-256</code> HMAC before processing.</p>
+
+    <h2>4. What we do not do</h2>
+    <ul>
+      <li>We do not collect Instagram passwords or session cookies.</li>
+      <li>We do not scrape Instagram, use private endpoints, or automate a browser.</li>
+      <li>We do not sell personal data or use it for advertising.</li>
+      <li>We do not send unsolicited messages: private replies only answer a comment, and direct messages only answer within Meta's 24-hour messaging window.</li>
+      <li>We cannot verify whether a commenter follows the account; the official API does not expose that check.</li>
+    </ul>
+
+    <h2>5. Service providers</h2>
+    <p>Data is processed by: <strong>Meta Platforms</strong> (Instagram API and webhooks), <strong>Supabase</strong> (authentication and PostgreSQL database) and <strong>Vercel</strong> (hosting and serverless functions). Each provider processes data under its own terms. No analytics or advertising SDKs are embedded.</p>
+
+    <h2>6. Retention</h2>
+    <p>Automation history and message records are kept while your account is active, so the dashboard can show real results. Disconnecting Instagram deletes the stored token immediately and pauses automations. Deleting your InstaFlow account removes the associated rows through database cascades.</p>
+
+    <h2>7. Your controls</h2>
+    <ul>
+      <li><strong>Export:</strong> Settings → Privacy &amp; data → Export my data downloads your automations, history, notifications and conversations as JSON.</li>
+      <li><strong>Disconnect:</strong> Settings → Privacy &amp; data → Disconnect Instagram deletes the encrypted token and pauses automations.</li>
+      <li><strong>Revoke at Meta:</strong> Instagram app → Settings → Apps and websites → remove InstaFlow. Meta does not publish a token-revocation endpoint for Instagram Login, so this step is the authoritative revoke.</li>
+      <li><strong>Delete:</strong> delete individual automations, notifications and conversations from the app, or request account deletion from the operator of this deployment.</li>
+    </ul>
+
+    <h2>8. Cookies and local storage</h2>
+    <p>InstaFlow uses one short-lived <code>HttpOnly</code> cookie to protect the Instagram OAuth state, and browser local storage for your Supabase session and theme preference. The service worker caches only static application files — never API responses, tokens or private data.</p>
+
+    <h2>9. Children</h2>
+    <p>InstaFlow is not intended for people under 13 (or the minimum age required by Instagram in your country).</p>
+
+    <h2>10. Contact</h2>
+    <p>Contact the operator of this deployment for privacy requests. The source repository documents the exact data model in <code>database/schema.sql</code> so requests can be answered accurately.</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,78 @@
+/**
+ * GET /api/instagram/get-account
+ * Returns the signed-in user's connected Instagram account (no token, ever)
+ * plus the real connection state the UI needs to render.
+ */
+
+import { createHandler, sendOk } from '../_lib/http.js';
+import { requireUser } from '../_lib/auth.js';
+import { enforceRateLimit } from '../_lib/rate-limit.js';
+import { getInstagramAccount } from '../_lib/auth.js';
+import { selectOne } from '../_lib/supabase.js';
+import { getEnv } from '../_lib/env.js';
+
+export default createHandler({
+  methods: ['GET'],
+  handler: async (req, res) => {
+    const user = await requireUser(req);
+    enforceRateLimit(req, { key: `account:${user.id}`, max: 120, windowSeconds: 60 });
+
+    const account = await getInstagramAccount(user.id);
+    const env = getEnv();
+
+    if (!account) {
+      // A previously connected account whose token Meta rejected still needs a
+      // distinct UI state: "reconnect", not "get started".
+      const expired = await selectOne('instagram_accounts', {
+        user_id: `eq.${user.id}`,
+        status: 'eq.expired',
+        select: 'username,last_error,connected_at',
+        order: 'connected_at.desc',
+      });
+
+      return sendOk(res, {
+        connected: false,
+        needsReconnect: Boolean(expired),
+        expiredUsername: expired?.username || null,
+        lastError: expired?.last_error || null,
+        account: null,
+        graphApiVersion: env.meta.graphVersionLabel,
+        requiredScopes: env.scopes,
+      });
+    }
+
+    const expiresAt = account.token_expires_at ? Date.parse(account.token_expires_at) : null;
+    const daysUntilExpiry = expiresAt ? Math.floor((expiresAt - Date.now()) / 86_400_000) : null;
+    const granted = new Set(Array.isArray(account.scopes) ? account.scopes : []);
+    const missingScopes = env.scopes.filter((scope) => !granted.has(scope));
+
+    sendOk(res, {
+      connected: account.status === 'connected',
+      needsReconnect: false,
+      account: {
+        id: account.id,
+        igUserId: account.ig_user_id,
+        username: account.username,
+        accountType: account.account_type,
+        profilePictureUrl: account.profile_picture_url,
+        followersCount: account.followers_count,
+        mediaCount: account.media_count,
+        status: account.status,
+        connectedAt: account.connected_at,
+        lastRefreshedAt: account.last_refreshed_at,
+        tokenExpiresAt: account.token_expires_at,
+        daysUntilExpiry,
+        tokenExpiringSoon: daysUntilExpiry !== null && daysUntilExpiry <= 7,
+        missingScopes,
+        lastError: account.last_error,
+      },
+      graphApiVersion: env.meta.graphVersionLabel,
+      requiredScopes: env.scopes,
+      can: {
+        readMedia: account.status === 'connected',
+        manageComments: account.status === 'connected' && !missingScopes.includes('instagram_business_manage_comments'),
+        manageMessages: account.status === 'connected' && !missingScopes.includes('instagram_business_manage_messages'),
+      },
+    });
+  },
+});

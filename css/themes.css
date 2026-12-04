@@ -1,0 +1,94 @@
+/* Dark theme + system preference. Light is the default (see variables.css). */
+
+:root[data-theme="dark"] {
+  --color-primary: #8b85ff;
+  --color-primary-hover: #a29dff;
+  --color-primary-active: #746cff;
+  --color-primary-soft: rgba(139, 133, 255, 0.16);
+  --color-focus: #a29dff;
+
+  --color-background: #0f1117;
+  --color-surface: #171a23;
+  --color-surface-alt: #1b1f2a;
+  --color-surface-sunken: #212634;
+  --color-overlay: rgba(3, 5, 10, 0.65);
+
+  --color-text: #f2f4f9;
+  --color-text-secondary: #c2c8d6;
+  --color-muted: #8d95a8;
+  --color-on-primary: #12141c;
+
+  --color-border: #262b38;
+  --color-border-strong: #333a4b;
+
+  --color-success: #3ecf8e;
+  --color-success-soft: rgba(62, 207, 142, 0.14);
+  --color-warning: #f0b660;
+  --color-warning-soft: rgba(240, 182, 96, 0.14);
+  --color-danger: #f07373;
+  --color-danger-soft: rgba(240, 115, 115, 0.14);
+  --color-info: #6aa8ff;
+  --color-info-soft: rgba(106, 168, 255, 0.14);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 22px 48px rgba(0, 0, 0, 0.65);
+  --shadow-focus: 0 0 0 3px rgba(139, 133, 255, 0.35);
+}
+
+:root[data-theme="dark"] .skeleton {
+  background: linear-gradient(90deg, #1e2330 25%, #262c3c 37%, #1e2330 63%);
+  background-size: 400% 100%;
+}
+
+:root[data-theme="dark"] .alert-warning { background: rgba(240, 182, 96, 0.12); border-color: rgba(240, 182, 96, 0.3); color: #f5cd8a; }
+:root[data-theme="dark"] .alert-danger { background: rgba(240, 115, 115, 0.12); border-color: rgba(240, 115, 115, 0.3); color: #f7a3a3; }
+:root[data-theme="dark"] .alert-success { background: rgba(62, 207, 142, 0.12); border-color: rgba(62, 207, 142, 0.3); color: #86e6bb; }
+:root[data-theme="dark"] .alert-info { background: rgba(106, 168, 255, 0.12); border-color: rgba(106, 168, 255, 0.3); color: #a8c9ff; }
+:root[data-theme="dark"] .badge-warning { color: #f5cd8a; }
+:root[data-theme="dark"] .media-placeholder { background: repeating-linear-gradient(45deg, #1e2330, #1e2330 10px, #232936 10px, #232936 20px); }
+:root[data-theme="dark"] .input::placeholder,
+:root[data-theme="dark"] .textarea::placeholder { color: #6c7486; }
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --color-primary: #8b85ff;
+    --color-primary-hover: #a29dff;
+    --color-primary-active: #746cff;
+    --color-primary-soft: rgba(139, 133, 255, 0.16);
+    --color-focus: #a29dff;
+    --color-background: #0f1117;
+    --color-surface: #171a23;
+    --color-surface-alt: #1b1f2a;
+    --color-surface-sunken: #212634;
+    --color-overlay: rgba(3, 5, 10, 0.65);
+    --color-text: #f2f4f9;
+    --color-text-secondary: #c2c8d6;
+    --color-muted: #8d95a8;
+    --color-on-primary: #12141c;
+    --color-border: #262b38;
+    --color-border-strong: #333a4b;
+    --color-success: #3ecf8e;
+    --color-success-soft: rgba(62, 207, 142, 0.14);
+    --color-warning: #f0b660;
+    --color-warning-soft: rgba(240, 182, 96, 0.14);
+    --color-danger: #f07373;
+    --color-danger-soft: rgba(240, 115, 115, 0.14);
+    --color-info: #6aa8ff;
+    --color-info-soft: rgba(106, 168, 255, 0.14);
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.55);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
+    --shadow-lg: 0 22px 48px rgba(0, 0, 0, 0.65);
+    --shadow-focus: 0 0 0 3px rgba(139, 133, 255, 0.35);
+  }
+  :root[data-theme="system"] .skeleton {
+    background: linear-gradient(90deg, #1e2330 25%, #262c3c 37%, #1e2330 63%);
+    background-size: 400% 100%;
+  }
+  :root[data-theme="system"] .alert-warning { background: rgba(240, 182, 96, 0.12); border-color: rgba(240, 182, 96, 0.3); color: #f5cd8a; }
+  :root[data-theme="system"] .alert-danger { background: rgba(240, 115, 115, 0.12); border-color: rgba(240, 115, 115, 0.3); color: #f7a3a3; }
+  :root[data-theme="system"] .alert-success { background: rgba(62, 207, 142, 0.12); border-color: rgba(62, 207, 142, 0.3); color: #86e6bb; }
+  :root[data-theme="system"] .alert-info { background: rgba(106, 168, 255, 0.12); border-color: rgba(106, 168, 255, 0.3); color: #a8c9ff; }
+}
