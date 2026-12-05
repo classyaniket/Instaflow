@@ -68,6 +68,7 @@ SUPABASE_PUBLISHABLE_KEY
 SUPABASE_SECRET_KEY
 META_APP_ID
 META_APP_SECRET
+META_LOGIN_CONFIG_ID=<Facebook Login for Business configuration ID for Unified Login>
 META_GRAPH_API_VERSION=27.0
 META_REDIRECT_URI=https://<deployment>/api/auth/instagram-callback
 META_WEBHOOK_VERIFY_TOKEN
@@ -75,6 +76,8 @@ APP_BASE_URL=https://<deployment>
 APP_ENV=production
 ENCRYPTION_KEY
 ```
+
+For Unified Login, apply `database/migrations/20261205_instagram_api_mode.sql` before deploying and follow [Instagram setup](instagram-setup.md#unified-login-for-new-meta-apps). Leave `META_LOGIN_CONFIG_ID` empty only for existing Instagram Login apps.
 
 Checklist:
 
@@ -132,7 +135,7 @@ Run these in order and confirm each result:
 | 1 | `GET /api/config` | `{ ok: true, data: { configured: true, graphApiVersionLabel: "v27.0" } }` |
 | 2 | Open `/home` while signed out | redirected to `/login.html?next=…` |
 | 3 | Sign up + sign in | lands on `/home`, no console errors |
-| 4 | Settings → Connect Instagram | real redirect to `instagram.com`; after approval `?instagram=connected` |
+| 4 | Settings → Connect Instagram | real redirect to Meta; after approval `?instagram=connected` |
 | 5 | `GET /api/instagram/get-account` with your token | `connected: true`, username present, **no token field** |
 | 6 | Reels page | real media, no fake placeholder items |
 | 7 | Create + activate an automation | saved and visible with an Active badge |

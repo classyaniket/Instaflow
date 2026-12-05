@@ -50,7 +50,20 @@ function prefs(profile) {
   };
 }
 
-export default async function renderSettings({ root }) {
+export default async function renderSettings({ root, query = {} }) {
+  if (query.instagram === 'error') {
+    const messages = {
+      no_instagram_account: 'No Instagram account was shared. Reconnect and select one professional account in Meta.',
+      multiple_instagram_accounts: 'InstaFlow supports one account at a time. Reconnect and share exactly one Instagram account.',
+      invalid_state: 'The connection attempt expired or was invalid. Please try again.',
+      access_denied: 'Instagram connection was cancelled or denied.',
+    };
+    toastError(messages[query.reason] || 'Could not connect Instagram. Check your Meta configuration and try again.');
+    window.history.replaceState(null, '', '/settings');
+  } else if (query.instagram === 'connected') {
+    toastSuccess('Instagram connected.');
+    window.history.replaceState(null, '', '/settings');
+  }
   const profile = getProfile();
   let connection = getAccountConnection();
   const preferences = prefs(profile);
@@ -167,9 +180,9 @@ export default async function renderSettings({ root }) {
               }</div>
               <div class="settings-row-sub">${
                 connection?.connected
-                  ? `Connected ${esc(formatDate(connection.account.connectedAt))} · token expires ${esc(
-                      formatDate(connection.account.tokenExpiresAt)
-                    )}`
+                  ? `Connected ${esc(formatDate(connection.account.connectedAt))} · ${connection.account.tokenExpiresAt
+                      ? `token expires ${esc(formatDate(connection.account.tokenExpiresAt))}`
+                      : 'no scheduled token expiry'}`
                   : 'Connect an Instagram professional account (Business or Creator) to enable automations.'
               }</div>
             </div>
@@ -489,7 +502,7 @@ export default async function renderSettings({ root }) {
       const confirmed = await confirmDialog({
         title: 'Disconnect Instagram?',
         message:
-          'Stored credentials are deleted and active automations are paused. To revoke InstaFlow entirely, also remove it in Instagram → Settings → Apps and websites.',
+          'Stored credentials are deleted and active automations are paused. To revoke InstaFlow entirely, also remove it from Meta Business Settings → Connected apps (Unified Login), or Instagram → Settings → Apps and websites (Instagram Login).',
         confirmText: 'Disconnect',
       });
       if (!confirmed) return;

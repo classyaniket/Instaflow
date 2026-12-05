@@ -26,7 +26,7 @@ export default createHandler({
     if (after && !/^[A-Za-z0-9_\-=]+$/.test(after)) throw badRequest('Invalid pagination cursor.');
 
     const account = await requireInstagramAccount(user.id);
-    const result = await getMedia(account.accessToken, { limit, after });
+    const result = await getMedia(account.accessToken, { limit, after, mode: account.api_mode, igUserId: account.ig_user_id });
 
     // Attach this app's own automation state to each media item.
     const automations = await select('automations', {

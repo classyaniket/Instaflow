@@ -27,7 +27,7 @@ export default createHandler({
     if (after && !/^[A-Za-z0-9_\-=]+$/.test(after)) throw badRequest('Invalid pagination cursor.');
 
     const account = await requireInstagramAccount(user.id);
-    const result = await getComments(account.accessToken, mediaId, { limit, after });
+    const result = await getComments(account.accessToken, mediaId, { limit, after, mode: account.api_mode });
 
     const commentIds = result.items.map((comment) => comment.id);
     let logs = [];

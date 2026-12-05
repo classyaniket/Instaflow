@@ -70,7 +70,8 @@ export default createHandler({
       account.accessToken,
       account.ig_user_id,
       conversation.participant_igsid,
-      text
+      text,
+      account.api_mode
     );
 
     const now = new Date().toISOString();

@@ -65,7 +65,7 @@ original account first. The check is enforced by a unique constraint.
 
 ### "Your Instagram session expired. Reconnect your account." (`INSTAGRAM_RECONNECT_REQUIRED`)
 
-The 60-day long-lived token passed its expiry or Meta rejected it. Click
+The token expired or Meta rejected it. Instagram Login uses 60-day tokens; Unified Login system-user tokens may have no scheduled expiry but can still be revoked. Click
 **Reconnect** in Settings. Tokens refresh automatically only when API traffic
 occurs within the last 7 days of validity, so a dormant account can expire.
 

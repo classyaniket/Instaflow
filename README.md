@@ -13,7 +13,7 @@ no scraping, no unofficial endpoints, no Instagram passwords.
 | --- | --- |
 | **Problem** | Creators lose sales when people comment "link" and never get a reply. |
 | **Solution** | Keyword → private reply automations, created in a few taps, with real execution history. |
-| **Login model** | Instagram API with Instagram Login (`graph.instagram.com`), no Facebook Page required. |
+| **Login model** | Unified Login (`graph.facebook.com`) or existing Instagram Login (`graph.instagram.com`); no Facebook Page required. |
 | **Data model** | Supabase Auth + PostgreSQL with Row Level Security. |
 | **Hosting** | Vercel static site + Node serverless functions. |
 
@@ -53,7 +53,7 @@ InstaFlow is an independent product, not affiliated with Meta or Instagram.
 - HTML5, CSS3 (custom properties, light/dark/system), vanilla JavaScript ES modules
 - Node.js serverless functions on Vercel (`/api`)
 - Supabase Auth + PostgreSQL + Row Level Security
-- Official Instagram Platform API (Instagram Login) — **pinned to Graph API v27.0**
+- Official Instagram Platform API (Unified Login or Instagram Login) — **pinned to Graph API v27.0**
 - No runtime npm dependencies, no build step, no framework
 
 ## Required files and structure
@@ -155,7 +155,8 @@ if the setup screen reports them.
 | `SUPABASE_URL` | no | project URL |
 | `SUPABASE_PUBLISHABLE_KEY` | no | publishable (`anon`) key, RLS-protected, sent to the browser |
 | `SUPABASE_SECRET_KEY` | **yes** | secret (`service_role`) key, server only |
-| `META_APP_ID` | no | from the Meta app |
+| `META_APP_ID` | no | Meta app ID for Unified Login (Instagram App ID for existing Instagram Login) |
+| `META_LOGIN_CONFIG_ID` | no | Facebook Login for Business configuration ID; required for Unified Login |
 | `META_APP_SECRET` | **yes** | OAuth + webhook HMAC |
 | `META_GRAPH_API_VERSION` | no | `27.0` |
 | `META_REDIRECT_URI` | no | must match Meta exactly |
@@ -170,9 +171,9 @@ The Graph API version is validated at boot: `27.0` and `v27.0` are accepted and
 normalised, retired versions (< `21.0`) are rejected, and every Instagram request
 inherits the configured value.
 
-**Meta variables are mandatory for Instagram, not for starting the app.**
+**Meta variables are required by the server setup check.**
 `META_APP_ID`, `META_APP_SECRET` and `META_REDIRECT_URI` are required for
-"Connect Instagram"; `META_WEBHOOK_VERIFY_TOKEN` is additionally required for
+"Connect Instagram"; set `META_LOGIN_CONFIG_ID` as well for Unified Login. `META_WEBHOOK_VERIFY_TOKEN` is additionally required for
 comment webhooks. Until they are set, the app shows a safe setup screen — no
 secret is rendered, and every privileged endpoint returns `503 SETUP_REQUIRED`
 instead of half-working. `META_GRAPH_API_VERSION` defaults to `27.0`.
@@ -204,7 +205,7 @@ empty placeholder.
 ## Instagram requirements
 
 - Instagram **Business or Creator** account (personal accounts are unsupported).
-- Meta app with the **Instagram** product using **Instagram Login**.
+- Meta app with **Instagram API with Unified Login** and a Facebook Login for Business configuration, or an existing Instagram Login app. See [Instagram setup](docs/instagram-setup.md).
 - OAuth redirect URI `https://<deployment>/api/auth/instagram-callback`.
 - Webhook URL `https://<deployment>/api/webhooks/instagram`, fields `comments` + `messages`.
 - Per-account subscription happens automatically on connect; the status is shown in
@@ -277,8 +278,8 @@ to that group's `[action].js`, and run `npm run functions` (also part of
 | DM window | Standard replies only within 24 hours of the customer's last message. |
 | Personal accounts | Not supported by the Instagram Platform API. |
 | Comment webhooks | Require Advanced Access and public media. |
-| Token revocation | Instagram Login has no revocation endpoint; disconnecting deletes the stored token, and users revoke in Instagram settings. |
-| Dormant tokens | Auto-refresh happens on API traffic, so untouched accounts can lapse after 60 days. |
+| Token revocation | Disconnect deletes the stored token. Revoke Unified Login in Meta Business Settings → Connected apps, or Instagram Login in Instagram settings. |
+| Dormant tokens | Instagram Login tokens auto-refresh on API traffic and can lapse after 60 days; Unified system-user tokens are not refreshed and require reconnection if expired or revoked. |
 | Rate limits | Meta limits are account/tier dependent; failures are surfaced, not hidden. |
 | Mobile WebView support | PWA install requires a real browser on HTTPS. |
 

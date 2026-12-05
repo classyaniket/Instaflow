@@ -35,6 +35,7 @@ export async function requireUser(req) {
 export const ACCOUNT_PUBLIC_COLUMNS = [
   'id',
   'ig_user_id',
+  'api_mode',
   'username',
   'account_type',
   'profile_picture_url',
@@ -56,7 +57,7 @@ export async function getInstagramAccount(userId, { withToken = false } = {}) {
   const params = {
     user_id: `eq.${userId}`,
     status: 'eq.connected',
-    select: withToken ? `id,user_id,ig_user_id,username,access_token_encrypted,token_expires_at,status` : ACCOUNT_PUBLIC_COLUMNS,
+    select: withToken ? `id,user_id,ig_user_id,username,access_token_encrypted,token_expires_at,status,api_mode` : ACCOUNT_PUBLIC_COLUMNS,
     order: 'connected_at.desc',
   };
   const account = await selectOne('instagram_accounts', params);
@@ -106,7 +107,7 @@ export async function requireInstagramAccount(userId) {
     });
   }
 
-  if (expiresAt && expiresAt - Date.now() < REFRESH_THRESHOLD_MS) {
+  if (account.api_mode !== 'unified' && expiresAt && expiresAt - Date.now() < REFRESH_THRESHOLD_MS) {
     try {
       const refreshed = await refreshLongLivedToken(account.accessToken);
       const newExpiry = new Date(Date.now() + refreshed.expiresIn * 1000).toISOString();

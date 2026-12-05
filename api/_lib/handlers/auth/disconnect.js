@@ -23,7 +23,7 @@ export default createHandler({
     const accounts = await select('instagram_accounts', {
       user_id: `eq.${user.id}`,
       status: 'eq.connected',
-      select: 'id,username,ig_user_id',
+      select: 'id,username,ig_user_id,api_mode',
     });
 
     if (!accounts.length) {
@@ -64,7 +64,9 @@ export default createHandler({
     sendOk(res, {
       disconnected: accounts.length,
       username: accounts[0].username,
-      revokeUrl: 'https://www.instagram.com/accounts/manage_access/',
+      revokeUrl: accounts[0].api_mode === 'unified'
+        ? 'https://business.facebook.com/settings/connected_apps/'
+        : 'https://www.instagram.com/accounts/manage_access/',
     });
   },
 });

@@ -1,14 +1,15 @@
 /**
- * Official Instagram Platform (Instagram API with Instagram Login) client.
+ * Official Instagram Platform client: Instagram Login and Unified Login.
  *
- * Host:   graph.instagram.com
- * OAuth:  www.instagram.com/oauth/authorize  ->  api.instagram.com/oauth/access_token
+ * Instagram Login: graph.instagram.com, instagram.com/oauth/authorize.
+ * Unified Login: graph.facebook.com, facebook.com/dialog/oauth with config_id.
  * Version: META_GRAPH_API_VERSION (single source of truth, default 27.0)
  *
  * No scraping, no private endpoints, no simulated responses: every function
  * returns what Meta actually returned, or throws MetaApiError.
  */
 
+import { createHash, createHmac } from 'node:crypto';
 import { getEnv } from './env.js';
 
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -40,10 +41,11 @@ export class MetaApiError extends Error {
 }
 
 /** Builds a versioned Graph URL, e.g. https://graph.instagram.com/v27.0/me */
-export function graphUrl(path, query = {}) {
+export function graphUrl(path, query = {}, mode = 'instagram') {
   const env = getEnv();
   const cleanPath = String(path).replace(/^\/+/, '');
-  const url = new URL(`https://${env.meta.graphHost}/${env.meta.graphVersionLabel}/${cleanPath}`);
+  const host = mode === 'unified' ? 'graph.facebook.com' : 'graph.instagram.com';
+  const url = new URL(`https://${host}/${env.meta.graphVersionLabel}/${cleanPath}`);
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === '') continue;
     url.searchParams.set(key, String(value));
@@ -85,6 +87,7 @@ async function request(url, { method = 'GET', accessToken, body } = {}) {
   try {
     response = await fetch(url, {
       method,
+      redirect: 'error',
       headers: {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
@@ -125,24 +128,100 @@ async function request(url, { method = 'GET', accessToken, body } = {}) {
 }
 
 /** GET a versioned Graph resource with the stored Instagram user token. */
-export async function graphGet(path, { accessToken, query } = {}) {
-  return request(graphUrl(path, query), { accessToken });
+function withAppSecretProof(query, accessToken, mode) {
+  if (mode !== 'unified' || !accessToken) return query;
+  return { ...query, appsecret_proof: createHmac('sha256', getEnv().meta.appSecret).update(accessToken).digest('hex') };
+}
+
+export async function graphGet(path, { accessToken, query, mode = 'instagram' } = {}) {
+  return request(graphUrl(path, withAppSecretProof(query, accessToken, mode), mode), { accessToken });
 }
 
 /** POST a versioned Graph resource with form-encoded parameters. */
-export async function graphPost(path, { accessToken, body } = {}) {
-  return request(graphUrl(path), { method: 'POST', accessToken, body });
+export async function graphPost(path, { accessToken, body, mode = 'instagram' } = {}) {
+  return request(graphUrl(path, withAppSecretProof({}, accessToken, mode), mode), { method: 'POST', accessToken, body });
+}
+
+/** Bind a state to the exact app, flow configuration, version and callback URI. */
+export function oauthConfigBinding() {
+  const meta = getEnv().meta;
+  return createHash('sha256').update(JSON.stringify([
+    meta.loginMode, meta.appId, meta.loginConfigId, meta.redirectUri, meta.graphVersionLabel,
+  ])).digest('base64url');
 }
 
 export function buildAuthorizeUrl(state) {
   const env = getEnv();
-  const url = new URL(env.meta.oauthAuthorizeUrl);
+  const unified = env.meta.loginMode === 'unified';
+  const url = new URL(unified ? `https://www.facebook.com/${env.meta.graphVersionLabel}/dialog/oauth` : env.meta.oauthAuthorizeUrl);
   url.searchParams.set('client_id', env.meta.appId);
   url.searchParams.set('redirect_uri', env.meta.redirectUri);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', env.scopes.join(','));
+  if (unified) {
+    url.searchParams.set('config_id', env.meta.loginConfigId);
+    url.searchParams.set('override_default_response_type', 'true');
+  } else {
+    url.searchParams.set('scope', env.scopes.join(','));
+  }
   url.searchParams.set('state', state);
   return url.toString();
+}
+
+/** Unified Login issues a business integration system-user token, not an Instagram token. */
+export async function exchangeUnifiedCode(code) {
+  const env = getEnv();
+  const url = graphUrl('oauth/access_token', {
+    client_id: env.meta.appId,
+    client_secret: env.meta.appSecret,
+    redirect_uri: env.meta.redirectUri,
+    code,
+  }, 'unified');
+  const payload = await request(url);
+  if (!payload.access_token) throw new MetaApiError('Meta did not return an access token.');
+  return payload.access_token;
+}
+
+/** Verify the actual grant, token type, app and expiry instead of assuming scopes or 60 days. */
+export async function inspectUnifiedToken(accessToken) {
+  const env = getEnv();
+  const payload = await request(graphUrl('debug_token', { input_token: accessToken }, 'unified'), {
+    accessToken: `${env.meta.appId}|${env.meta.appSecret}`,
+  });
+  const data = payload.data;
+  if (!data?.is_valid || String(data.app_id) !== env.meta.appId || data.type !== 'SYSTEM_USER' ||
+      !Number.isFinite(data.expires_at) || data.expires_at < 0 ||
+      (data.expires_at > 0 && data.expires_at * 1000 <= Date.now()) || !Array.isArray(data.scopes)) {
+    throw new MetaApiError('Meta did not return a valid system-user token for this app.', { status: 502 });
+  }
+  return { expiresAt: data.expires_at ? new Date(data.expires_at * 1000).toISOString() : null, permissions: data.scopes };
+}
+
+/** Discover shared Instagram assets. Never assume /me is the Instagram account. */
+export async function discoverUnifiedAccount(accessToken) {
+  const ids = new Set();
+  let after;
+  const seen = new Set();
+  do {
+    const page = await graphGet('me/assigned_instagram_accounts', {
+      accessToken, mode: 'unified', query: { fields: 'id', limit: 100, after },
+    });
+    if (!Array.isArray(page.data)) throw new MetaApiError('Meta did not return an Instagram account list.');
+    for (const item of page.data) if (item.id && /^\d+$/.test(String(item.id))) ids.add(String(item.id));
+    if (ids.size > 1) {
+      const error = new MetaApiError('Share exactly one Instagram account with InstaFlow.', { status: 400 });
+      error.code = 'MULTIPLE_INSTAGRAM_ACCOUNTS';
+      throw error;
+    }
+    after = page.paging?.next ? page.paging?.cursors?.after : null;
+    if (page.paging?.next && (!after || seen.has(after))) throw new MetaApiError('Could not finish Instagram account discovery.');
+    if (after) seen.add(after);
+  } while (after);
+  if (!ids.size) {
+    const error = new MetaApiError('No Instagram account was shared. Select one in the Meta login dialog.', { status: 400 });
+    error.code = 'NO_INSTAGRAM_ACCOUNT';
+    throw error;
+  }
+  return [...ids][0];
 }
 
 /**
@@ -213,11 +292,14 @@ export async function refreshLongLivedToken(token) {
   return { accessToken: payload.access_token, expiresIn: Number(payload.expires_in) || 60 * 24 * 60 * 60 };
 }
 
-export async function getProfile(accessToken) {
-  const payload = await graphGet('me', {
-    accessToken,
+export async function getProfile(accessToken, { mode = 'instagram', igUserId } = {}) {
+  if (mode === 'unified' && !igUserId) throw new MetaApiError('Instagram account ID is required.');
+  const payload = await graphGet(mode === 'unified' ? encodeURIComponent(igUserId) : 'me', {
+    accessToken, mode,
     query: {
-      fields: 'user_id,username,name,account_type,profile_picture_url,followers_count,media_count',
+      fields: mode === 'unified'
+        ? 'id,username,name,profile_picture_url,followers_count,media_count'
+        : 'user_id,username,name,account_type,profile_picture_url,followers_count,media_count',
     },
   });
   return {
@@ -231,9 +313,10 @@ export async function getProfile(accessToken) {
   };
 }
 
-export async function getMedia(accessToken, { limit = 25, after } = {}) {
-  const payload = await graphGet('me/media', {
-    accessToken,
+export async function getMedia(accessToken, { limit = 25, after, mode = 'instagram', igUserId } = {}) {
+  if (mode === 'unified' && !igUserId) throw new MetaApiError('Instagram account ID is required.');
+  const payload = await graphGet(mode === 'unified' ? `${encodeURIComponent(igUserId)}/media` : 'me/media', {
+    accessToken, mode,
     query: {
       fields:
         'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
@@ -260,9 +343,9 @@ export async function getMedia(accessToken, { limit = 25, after } = {}) {
   };
 }
 
-export async function getComments(accessToken, mediaId, { limit = 50, after } = {}) {
+export async function getComments(accessToken, mediaId, { limit = 50, after, mode = 'instagram' } = {}) {
   const payload = await graphGet(`${encodeURIComponent(mediaId)}/comments`, {
-    accessToken,
+    accessToken, mode,
     query: {
       fields: 'id,text,username,timestamp,like_count,replies{id,text,username,timestamp}',
       limit,
@@ -289,9 +372,9 @@ export async function getComments(accessToken, mediaId, { limit = 50, after } = 
  * Meta rules: exactly one private reply per comment, within 7 days of the
  * comment, and the comment must be on the connected account's own media.
  */
-export async function sendPrivateReply(accessToken, igUserId, commentId, text) {
+export async function sendPrivateReply(accessToken, igUserId, commentId, text, mode = 'instagram') {
   const payload = await graphPost(`${encodeURIComponent(igUserId)}/messages`, {
-    accessToken,
+    accessToken, mode,
     body: {
       recipient: JSON.stringify({ comment_id: commentId }),
       message: JSON.stringify({ text }),
@@ -301,9 +384,9 @@ export async function sendPrivateReply(accessToken, igUserId, commentId, text) {
 }
 
 /** Sends a direct message in an existing Instagram conversation. */
-export async function sendDirectMessage(accessToken, igUserId, recipientIgsid, text) {
+export async function sendDirectMessage(accessToken, igUserId, recipientIgsid, text, mode = 'instagram') {
   const payload = await graphPost(`${encodeURIComponent(igUserId)}/messages`, {
-    accessToken,
+    accessToken, mode,
     body: {
       recipient: JSON.stringify({ id: recipientIgsid }),
       message: JSON.stringify({ text }),
@@ -312,9 +395,9 @@ export async function sendDirectMessage(accessToken, igUserId, recipientIgsid, t
   return { messageId: payload.message_id || '', recipientId: payload.recipient_id || '' };
 }
 
-export async function getConversations(accessToken, igUserId, { limit = 25, after } = {}) {
+export async function getConversations(accessToken, igUserId, { limit = 25, after, mode = 'instagram' } = {}) {
   const payload = await graphGet(`${encodeURIComponent(igUserId)}/conversations`, {
-    accessToken,
+    accessToken, mode,
     query: {
       platform: 'instagram',
       fields:
@@ -330,9 +413,9 @@ export async function getConversations(accessToken, igUserId, { limit = 25, afte
   };
 }
 
-export async function getConversationMessages(accessToken, conversationId, { limit = 25, after } = {}) {
+export async function getConversationMessages(accessToken, conversationId, { limit = 25, after, mode = 'instagram' } = {}) {
   const payload = await graphGet(`${encodeURIComponent(conversationId)}/messages`, {
-    accessToken,
+    accessToken, mode,
     query: { fields: 'id,message,from,to,created_time', limit, after },
   });
   return {
@@ -361,7 +444,7 @@ export const WEBHOOK_FIELDS = Object.freeze(['comments', 'messages']);
  *
  * Returns the fields Meta confirmed. Throws MetaApiError when Meta declines.
  */
-export async function enableWebhookSubscriptions(accessToken, igUserId, fields = WEBHOOK_FIELDS) {
+export async function enableWebhookSubscriptions(accessToken, igUserId, fields = WEBHOOK_FIELDS, mode = 'instagram') {
   const cleanId = String(igUserId || '').trim();
   if (!cleanId) {
     throw new MetaApiError('Cannot subscribe webhooks without an Instagram account id.', {
@@ -371,7 +454,7 @@ export async function enableWebhookSubscriptions(accessToken, igUserId, fields =
   }
 
   const payload = await graphPost(`${encodeURIComponent(cleanId)}/subscribed_apps`, {
-    accessToken,
+    accessToken, mode,
     body: { subscribed_fields: fields.join(',') },
   });
 
@@ -386,8 +469,8 @@ export async function enableWebhookSubscriptions(accessToken, igUserId, fields =
 }
 
 /** Reads the account's current webhook subscription (for diagnostics/settings). */
-export async function getWebhookSubscriptions(accessToken, igUserId) {
-  const payload = await graphGet(`${encodeURIComponent(igUserId)}/subscribed_apps`, { accessToken });
+export async function getWebhookSubscriptions(accessToken, igUserId, mode = 'instagram') {
+  const payload = await graphGet(`${encodeURIComponent(igUserId)}/subscribed_apps`, { accessToken, mode });
   const entries = Array.isArray(payload.data) ? payload.data : [];
   const fields = new Set();
   for (const entry of entries) {

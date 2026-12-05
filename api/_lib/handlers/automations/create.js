@@ -72,6 +72,7 @@ export default createHandler({
     try {
       media = await graphGet(encodeURIComponent(input.media_id), {
         accessToken: account.accessToken,
+        mode: account.api_mode,
         query: { fields: 'id,media_type,media_product_type,permalink,thumbnail_url,media_url' },
       });
     } catch (error) {

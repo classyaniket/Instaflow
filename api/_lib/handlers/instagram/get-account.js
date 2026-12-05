@@ -12,7 +12,7 @@ import { requireUser } from '../../auth.js';
 import { enforceRateLimit } from '../../rate-limit.js';
 import { getInstagramAccount } from '../../auth.js';
 import { selectOne } from '../../supabase.js';
-import { getEnv } from '../../env.js';
+import { getEnv, scopesForMode } from '../../env.js';
 
 export default createHandler({
   methods: ['GET'],
@@ -46,8 +46,9 @@ export default createHandler({
 
     const expiresAt = account.token_expires_at ? Date.parse(account.token_expires_at) : null;
     const daysUntilExpiry = expiresAt ? Math.floor((expiresAt - Date.now()) / 86_400_000) : null;
+    const requiredScopes = scopesForMode(account.api_mode);
     const granted = new Set(Array.isArray(account.scopes) ? account.scopes : []);
-    const missingScopes = env.scopes.filter((scope) => !granted.has(scope));
+    const missingScopes = requiredScopes.filter((scope) => !granted.has(scope));
 
     sendOk(res, {
       connected: account.status === 'connected',
@@ -73,11 +74,11 @@ export default createHandler({
         lastError: account.last_error,
       },
       graphApiVersion: env.meta.graphVersionLabel,
-      requiredScopes: env.scopes,
+      requiredScopes,
       can: {
         readMedia: account.status === 'connected',
-        manageComments: account.status === 'connected' && !missingScopes.includes('instagram_business_manage_comments'),
-        manageMessages: account.status === 'connected' && !missingScopes.includes('instagram_business_manage_messages'),
+        manageComments: account.status === 'connected' && !missingScopes.includes(account.api_mode === 'unified' ? 'instagram_manage_comments' : 'instagram_business_manage_comments'),
+        manageMessages: account.status === 'connected' && !missingScopes.includes(account.api_mode === 'unified' ? 'instagram_manage_messages' : 'instagram_business_manage_messages'),
       },
     });
   },

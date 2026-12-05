@@ -1,8 +1,77 @@
 # Meta / Instagram setup
 
-This project uses the **Instagram API with Instagram Login** (no Facebook Page
-required). All Instagram requests go to `graph.instagram.com`, and every URL is
-pinned to `META_GRAPH_API_VERSION` (default **v27.0**).
+InstaFlow supports **Unified Login** and the existing **Instagram Login** flow.
+Set `META_LOGIN_CONFIG_ID` for Unified Login. Leave it empty only for an existing
+Instagram Login app. Existing connections retain their original API mode. Both
+flows use `META_GRAPH_API_VERSION` for versioned resources.
+
+## Unified Login for new Meta apps
+
+1. In the Meta App Dashboard, select the Instagram API / “Manage messaging and
+   content on Instagram” use case and **API setup with Unified Login**. Associate
+   the app with an eligible business portfolio. Add **Facebook Login for Business**
+   if it is not already present.
+2. Create a Facebook Login for Business **configuration** for the same Meta app.
+   Select the General login variation, a **system-user access token** (business
+   integration system user), and **Instagram accounts** as a required asset.
+   Choose an expiration supported by your setup; never-expiring is typical for
+   automated server-to-server integrations. Expiring system-user tokens cannot
+   be refreshed by InstaFlow: reconnect before/after expiry. Tokens can also be
+   revoked regardless of expiry.
+3. In the configuration choose `instagram_basic`, `instagram_manage_comments`,
+   and `instagram_manage_messages`. These are the permissions InstaFlow needs for
+   its current features; do not use `instagram_business_*` here. Meta may require
+   additional account/portfolio permissions or access levels for your setup; check
+   the dashboard and Meta's documentation. `business_management` may be necessary
+   for asset assignment in some configurations; request it only if needed and
+   approved. Do not add ads permissions unless you actually need them.
+4. Copy the numeric **Configuration ID** to `META_LOGIN_CONFIG_ID`. Copy the
+   Meta **App ID** and **App Secret** from App settings → Basic to `META_APP_ID`
+   and server-only `META_APP_SECRET`. These are not the separate Instagram App ID
+   and secret used by Instagram Login.
+5. Set `META_REDIRECT_URI` to the exact public HTTPS callback
+   `https://<your-deployment>/api/auth/instagram-callback`. Register the identical
+   URI in the configuration and Facebook Login for Business → Settings → Valid
+   OAuth Redirect URIs. Enable Client OAuth Login and Web OAuth Login. Match scheme,
+   host, path, and trailing slash exactly. Set `APP_BASE_URL` to your app origin.
+6. Configure Meta's Instagram webhooks with callback
+   `https://<your-deployment>/api/webhooks/instagram`, your server's
+   `META_WEBHOOK_VERIFY_TOKEN`, and the `comments` and `messages` fields.
+   InstaFlow attempts account-level subscription and displays failures in Settings.
+7. Apply `database/migrations/20261205_instagram_api_mode.sql` to your existing
+   Supabase database **before deploying** this code. If you replace an older Meta
+   app with a different app, its old webhook signatures use that old app secret;
+   reconnect accounts to the new app and reconfigure its webhook instead of
+   assuming old-app webhook delivery will keep working. Set all required Supabase,
+   encryption, and Meta environment variables (see [environment variables](environment-variables.md));
+   redeploy. Never share the app secret, encryption key, tokens, or Supabase secret.
+8. Test with a professional Instagram account shared from an eligible portfolio.
+   During development, use people/accounts with the required app roles. Live use by
+   external customers requires the relevant Advanced Access/App Review, and any
+   applicable business verification and Meta policies. In Meta's dialog share
+   **exactly one** Instagram account: InstaFlow currently supports one active
+   account per user and rejects zero or multiple shared accounts rather than
+   connecting the wrong one. A Facebook Page is not required for Unified Login.
+
+The backend uses the signed cookie-bound OAuth state and exchanges the code with
+Meta server-side. It validates the app, system-user token type, expiration and
+actual granted permissions through `debug_token`, discovers the shared account via
+`/me/assigned_instagram_accounts`, and uses the explicit account ID and
+`graph.facebook.com`. It does **not** use Instagram Login's 60-day exchange or
+refresh for system-user tokens. Meta's API or app settings can change; verify a
+complete connection, media read, webhook, and private reply with your own app.
+
+References: [Facebook Login for Business](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business),
+[Instagram Platform overview](https://developers.facebook.com/documentation/instagram-platform/overview),
+[Webhooks](https://developers.facebook.com/documentation/instagram-platform/webhooks).
+
+---
+
+## Existing Instagram Login setup (legacy integration)
+
+The remaining sections describe the original Instagram Login integration only.
+That integration uses `graph.instagram.com` and separate Instagram Login
+credentials; do not follow them for a Unified-only Meta app.
 
 ## 1. Account eligibility
 
@@ -25,10 +94,8 @@ project uses it.
 3. In the app dashboard, **Add product → Instagram → Set up**.
 4. On the Instagram product page choose **API setup with Instagram login**
    (this is the `graph.instagram.com` setup; Meta's newer *Unified Login* is a
-   different product and requires a business portfolio — this codebase targets
-   Instagram Login).
-5. Under **App settings → Basic** copy the **App ID** → `META_APP_ID` and
-   click **Show** next to the App secret → `META_APP_SECRET`.
+   different flow and requires a business portfolio — see Unified Login above).
+5. Under **Instagram → API setup with Instagram login → Business login settings** copy the **Instagram App ID** → `META_APP_ID` and **Instagram App Secret** → `META_APP_SECRET`.
 
 ## 3. Choose the Graph API version
 
@@ -93,8 +160,8 @@ http://localhost:3000/api/auth/instagram-callback
 
 Security properties of the flow:
 
-- A signed, 10-minute, single-use `state` value is stored in an `HttpOnly`,
-  `SameSite=Lax` cookie and compared against the callback before the code is used.
+- A signed, 10-minute `state` value is stored in an `HttpOnly`,
+  `SameSite=Lax` cookie and compared against the callback before the code is used; the cookie is cleared on callback. Meta authorization codes are one-use.
 - The authorization code is exchanged **server-side** with the app secret.
 - The short-lived token is immediately exchanged for a 60-day long-lived token.
 - The token is encrypted with AES-256-GCM before storage and never returns to the browser.

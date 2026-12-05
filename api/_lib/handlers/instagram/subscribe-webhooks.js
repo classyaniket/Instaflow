@@ -30,7 +30,7 @@ export default createHandler({
 
     if (method === 'GET') {
       // Read-only diagnostic: what does Meta currently have for this account?
-      const state = await getWebhookSubscriptions(account.accessToken, account.ig_user_id);
+      const state = await getWebhookSubscriptions(account.accessToken, account.ig_user_id, account.api_mode);
       return sendOk(res, {
         subscribed: state.subscribed,
         fields: state.fields,
@@ -39,7 +39,7 @@ export default createHandler({
       });
     }
 
-    const result = await enableWebhookSubscriptions(account.accessToken, account.ig_user_id);
+    const result = await enableWebhookSubscriptions(account.accessToken, account.ig_user_id, undefined, account.api_mode);
     await update(
       'instagram_accounts',
       { id: `eq.${account.id}`, user_id: `eq.${user.id}` },
