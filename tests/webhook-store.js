@@ -1,7 +1,7 @@
 /**
- * Minimal in-memory stand-in for the two services the webhook path talks to:
- *   - Supabase PostgREST (tables used by webhook processing)
- *   - Instagram Graph API (comment lookup + private reply + subscriptions)
+ * Minimal in-memory stand-in for the two services the API talks to:
+ *   - Supabase PostgREST + Auth (tables used by the API handlers)
+ *   - Instagram Graph API (profile, media, comments, messages, subscriptions)
  *
  * This is test infrastructure only. It enforces the same uniqueness rules the
  * real schema enforces (webhook_events.event_key, the partial unique index for
@@ -20,6 +20,26 @@ function jsonResponse(payload, status = 200) {
 
 function conflict(message) {
   return jsonResponse({ code: '23505', message }, 409);
+}
+
+/** -1 / 0 / 1, or NaN when the row value is null (PostgREST: null never matches). */
+function compare(actual, operand) {
+  if (actual === null || actual === undefined) return Number.NaN;
+  if (typeof actual === 'number') return actual - Number(operand);
+  const left = String(actual);
+  const right = String(operand);
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+/** PostgREST `ilike.*foo*` -> case-insensitive contains. */
+function ilike(actual, operand) {
+  if (actual === null || actual === undefined) return false;
+  const pattern = String(operand)
+    .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*');
+  return new RegExp(`^${pattern}$`, 'i').test(String(actual));
 }
 
 function matchesFilters(row, searchParams) {
@@ -41,10 +61,30 @@ function matchesFilters(row, searchParams) {
       if (operand === 'null' && actual != null) return false;
       if (operand === 'true' && actual !== true) return false;
       if (operand === 'false' && actual !== false) return false;
+    } else if (operator === 'gte') {
+      if (!(compare(actual, operand) >= 0)) return false;
+    } else if (operator === 'lt') {
+      if (!(compare(actual, operand) < 0)) return false;
+    } else if (operator === 'ilike') {
+      if (!ilike(actual, operand)) return false;
     }
-    // Other operators (ilike, gte…) are not used by the webhook path.
+    // Any other operator is not used by the API handlers.
   }
   return true;
+}
+
+/** Applies `order=<column>.<asc|desc>` (single column, nulls last). */
+function applyOrder(rows, order) {
+  if (!order) return rows;
+  const [column, direction = 'asc'] = String(order).split('.');
+  const factor = direction === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const left = compare(a[column], b[column]);
+    if (Number.isNaN(left)) return 1;
+    const right = compare(b[column], a[column]);
+    if (Number.isNaN(right)) return -1;
+    return (left < 0 ? -1 : left > 0 ? 1 : 0) * factor;
+  });
 }
 
 export function createFakeBackend({
@@ -52,9 +92,11 @@ export function createFakeBackend({
   automations = [],
   tables = {},
   comments = {},
+  media = {},
   token = 'fixture-token',
   profile = {},
   subscribe = 'ok',
+  users = { 'valid-access-token': { id: 'user-1', email: 'creator@example.com', user_metadata: {} } },
 } = {}) {
   const db = {
     webhook_events: [...(tables.webhook_events || [])],
@@ -74,6 +116,15 @@ export function createFakeBackend({
     return db[name];
   }
 
+  /** Supabase Auth: resolves an access token to a user (what requireUser uses). */
+  function handleAuthUser(init) {
+    const authorization = init.headers?.Authorization || init.headers?.authorization || '';
+    const accessToken = String(authorization).replace(/^Bearer\s+/i, '');
+    const user = users[accessToken];
+    if (!user) return jsonResponse({ message: 'Invalid access token' }, 401);
+    return jsonResponse(user);
+  }
+
   function handleSupabase(method, url, rawBody) {
     const parts = url.pathname.split('/').filter(Boolean);
     const table = parts[2];
@@ -81,9 +132,13 @@ export function createFakeBackend({
     const params = url.searchParams;
 
     if (method === 'GET' || method === 'HEAD') {
-      const filtered = rows.filter((row) => matchesFilters(row, params));
+      const filtered = applyOrder(
+        rows.filter((row) => matchesFilters(row, params)),
+        params.get('order')
+      );
       const limit = Number(params.get('limit') || 0);
-      const result = limit > 0 ? filtered.slice(0, limit) : filtered;
+      const offset = Number(params.get('offset') || 0);
+      const result = limit > 0 ? filtered.slice(offset, offset + limit) : filtered.slice(offset);
       if (method === 'HEAD') {
         return new Response(null, {
           status: 200,
@@ -151,6 +206,16 @@ export function createFakeBackend({
       return jsonResponse(updated);
     }
 
+    if (method === 'DELETE') {
+      const removed = [];
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        if (!matchesFilters(rows[index], params)) continue;
+        removed.push(rows[index]);
+        rows.splice(index, 1);
+      }
+      return jsonResponse(removed.reverse());
+    }
+
     return jsonResponse({ message: `Unsupported method ${method}` }, 405);
   }
 
@@ -185,6 +250,9 @@ export function createFakeBackend({
           ...profile,
         });
       }
+      // Media verification (automations create/update) before comment lookup.
+      const mediaItem = media[id];
+      if (mediaItem) return jsonResponse(mediaItem);
       const comment = comments[id];
       if (!comment) {
         return jsonResponse(
@@ -193,6 +261,27 @@ export function createFakeBackend({
         );
       }
       return jsonResponse(comment);
+    }
+
+    if (method === 'GET' && edge === 'media') {
+      return jsonResponse({
+        data: Object.values(media),
+        paging: { cursors: { after: 'cursor-media-2' } },
+      });
+    }
+
+    if (method === 'GET' && edge === 'comments') {
+      const items = Object.values(comments)
+        .filter((comment) => String(comment.media?.id) === String(id))
+        .map((comment) => ({
+          id: comment.id,
+          text: comment.text || '',
+          username: comment.username || '',
+          timestamp: comment.timestamp || '',
+          like_count: comment.like_count || 0,
+          replies: { data: comment.replies?.data || [] },
+        }));
+      return jsonResponse({ data: items, paging: { cursors: { after: 'cursor-comments-2' } } });
     }
 
     if (method === 'POST' && edge === 'messages') {
@@ -232,7 +321,10 @@ export function createFakeBackend({
 
     const rawBody = init.body === undefined || init.body === null ? '' : String(init.body);
 
-    if (url.hostname.endsWith('.supabase.co')) return handleSupabase(method, url, rawBody);
+    if (url.hostname.endsWith('.supabase.co')) {
+      if (url.pathname === '/auth/v1/user') return handleAuthUser(init);
+      return handleSupabase(method, url, rawBody);
+    }
 
     if (url.hostname === 'api.instagram.com' && url.pathname === '/oauth/access_token') {
       calls.oauth.push({ url: url.toString(), body: rawBody });

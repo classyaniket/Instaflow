@@ -4,20 +4,23 @@
  *   1. validates the signed state against the HttpOnly cookie (CSRF + replay)
  *   2. swaps the code for a short-lived token, then a 60-day token
  *   3. fetches the profile and stores the token ENCRYPTED with ENCRYPTION_KEY
+ *
+ * Dispatched by api/auth/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, parseCookies, sendError, ApiError, badRequest } from '../_lib/http.js';
-import { verifySignedState, encryptSecret } from '../_lib/crypto.js';
+import { createHandler, parseCookies, sendError, ApiError, badRequest } from '../../http.js';
+import { verifySignedState, encryptSecret } from '../../crypto.js';
 import {
   exchangeCodeForToken,
   exchangeForLongLivedToken,
   getProfile,
   enableWebhookSubscriptions,
-} from '../_lib/meta.js';
-import { getEnv } from '../_lib/env.js';
-import { selectOne, insert, update } from '../_lib/supabase.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { createNotification, NOTIFICATION_TYPES } from '../_lib/notifications.js';
+} from '../../meta.js';
+import { getEnv } from '../../env.js';
+import { selectOne, insert, update } from '../../supabase.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { createNotification, NOTIFICATION_TYPES } from '../../notifications.js';
 
 const STATE_COOKIE = 'instaflow_oauth_state';
 

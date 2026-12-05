@@ -137,13 +137,15 @@ post-deploy checks.
 ## Project layout
 
 ```text
-api/            serverless functions (Node ESM) + _lib shared server modules
+api/            6 serverless functions (Node ESM): config, auth/[action],
+                automations/[action], instagram/[action], analytics/overview,
+                webhooks/instagram + _lib shared modules and handlers
 assets/         icons, logo, images
 css/            16 stylesheets (tokens, layout, components, pages, themes)
 database/       schema.sql, policies.sql, indexes.sql, seed.sql
 docs/           installation, environment, Instagram, Supabase, deployment, troubleshooting
 js/             browser ES modules: core, components, pages
-scripts/        icon generator, project verification
+scripts/        icon generator, project verification, function audit, dev server
 tests/          node:test suites
 ```
 
@@ -155,5 +157,6 @@ tests/          node:test suites
 | `npm run dev:vercel` | `vercel dev` when you have the CLI and a linked project |
 | `npm test` | unit tests |
 | `npm run check` | static project verification |
+| `npm run functions` | lists the deployed Vercel functions and enforces the 12-function Hobby limit |
 | `npm run keygen` | prints a new base64 32-byte `ENCRYPTION_KEY` |
 | `python3 scripts/generate-icons.py` | regenerates PNG icons |

@@ -1,11 +1,16 @@
-/** POST /api/automations/delete — deletes one automation owned by the caller. */
+/**
+ * POST /api/automations/delete — deletes one automation owned by the caller.
+ *
+ * Dispatched by api/automations/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
+ */
 
-import { createHandler, sendOk, badRequest, notFound, forbidden } from '../_lib/http.js';
-import { requireUser } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { readJsonBody } from '../_lib/http.js';
-import { isUuid } from '../_lib/validation.js';
-import { selectOne, remove } from '../_lib/supabase.js';
+import { createHandler, sendOk, badRequest, notFound, forbidden } from '../../http.js';
+import { requireUser } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { readJsonBody } from '../../http.js';
+import { isUuid } from '../../validation.js';
+import { selectOne, remove } from '../../supabase.js';
 
 export default createHandler({
   methods: ['POST', 'DELETE'],

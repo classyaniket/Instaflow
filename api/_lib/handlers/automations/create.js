@@ -2,12 +2,15 @@
  * POST /api/automations/create
  * Creates an automation. Drafts may be incomplete (name + media only); an
  * active automation must have keywords, a matching rule and reply text.
+ *
+ * Dispatched by api/automations/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest, conflict } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { readJsonBody } from '../_lib/http.js';
+import { createHandler, sendOk, badRequest, conflict } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { readJsonBody } from '../../http.js';
 import {
   validateAutomationInput,
   assertActivatable,
@@ -16,9 +19,9 @@ import {
   cleanText,
   LIMITS,
   ValidationError,
-} from '../_lib/validation.js';
-import { graphGet } from '../_lib/meta.js';
-import { insert, count } from '../_lib/supabase.js';
+} from '../../validation.js';
+import { graphGet } from '../../meta.js';
+import { insert, count } from '../../supabase.js';
 
 const MAX_AUTOMATIONS_PER_USER = 200;
 

@@ -3,14 +3,17 @@
  * Creates a signed, short-lived OAuth state, binds it to an HttpOnly cookie and
  * returns the official Instagram authorization URL. No Instagram credentials are
  * ever collected by InstaFlow.
+ *
+ * Dispatched by api/auth/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, readJsonBody, serializeCookie } from '../_lib/http.js';
-import { requireUser } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { createSignedState } from '../_lib/crypto.js';
-import { buildAuthorizeUrl } from '../_lib/meta.js';
-import { getEnv } from '../_lib/env.js';
+import { createHandler, sendOk, readJsonBody, serializeCookie } from '../../http.js';
+import { requireUser } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { createSignedState } from '../../crypto.js';
+import { buildAuthorizeUrl } from '../../meta.js';
+import { getEnv } from '../../env.js';
 
 const STATE_COOKIE = 'instaflow_oauth_state';
 

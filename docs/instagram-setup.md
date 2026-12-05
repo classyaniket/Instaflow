@@ -120,7 +120,8 @@ requires a subscription for **each Instagram account**, otherwise it accepts the
 webhook configuration and silently delivers nothing for that account.
 
 InstaFlow performs this call immediately after an account is connected
-(`api/auth/instagram-callback.js`) and stores the result in
+(`api/_lib/handlers/auth/instagram-callback.js`, served at
+`/api/auth/instagram-callback` by `api/auth/[action].js`) and stores the result in
 `instagram_accounts.webhook_subscribed`:
 
 ```bash

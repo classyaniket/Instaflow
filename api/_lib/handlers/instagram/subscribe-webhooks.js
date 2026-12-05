@@ -9,13 +9,16 @@
  *
  * Used by Settings when the initial subscription failed during OAuth, and as a
  * diagnostic ("Check subscription") that reads the current state back from Meta.
+ *
+ * Dispatched by api/instagram/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { enableWebhookSubscriptions, getWebhookSubscriptions, WEBHOOK_FIELDS } from '../_lib/meta.js';
-import { update } from '../_lib/supabase.js';
+import { createHandler, sendOk } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { enableWebhookSubscriptions, getWebhookSubscriptions, WEBHOOK_FIELDS } from '../../meta.js';
+import { update } from '../../supabase.js';
 
 export default createHandler({
   methods: ['POST', 'GET'],

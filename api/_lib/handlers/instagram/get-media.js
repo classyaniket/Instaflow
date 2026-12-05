@@ -2,14 +2,17 @@
  * GET /api/instagram/get-media?limit=25&after=<cursor>
  * Lists eligible media from the connected account with the official
  * `me/media` edge. Nothing is fabricated: empty results stay empty.
+ *
+ * Dispatched by api/instagram/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { getMedia } from '../_lib/meta.js';
-import { select } from '../_lib/supabase.js';
-import { getEnv } from '../_lib/env.js';
+import { createHandler, sendOk, badRequest } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { getMedia } from '../../meta.js';
+import { select } from '../../supabase.js';
+import { getEnv } from '../../env.js';
 
 export default createHandler({
   methods: ['GET'],

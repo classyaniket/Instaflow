@@ -75,25 +75,53 @@ function sendFile(res, filePath) {
 /* ------------------------------ API handlers ---------------------------- */
 
 const handlerCache = new Map();
+const API_ROOT = join(ROOT, 'api');
 
-async function loadHandler(pathname) {
-  if (handlerCache.has(pathname)) return handlerCache.get(pathname);
-  const modulePath = join(ROOT, `${pathname}.js`);
-  if (!existsSync(modulePath)) return null;
-  const module = await import(pathToFileURL(modulePath).href);
-  if (typeof module.default !== 'function') return null;
-  handlerCache.set(pathname, module.default);
-  return module.default;
+/** Imports an API module once and returns its default handler (or null). */
+async function loadHandler(modulePath) {
+  if (handlerCache.has(modulePath)) return handlerCache.get(modulePath);
+  // Never resolve a module outside ./api, whatever the request path looks like.
+  const handler = modulePath.startsWith(`${API_ROOT}/`) && existsSync(modulePath)
+    ? await import(pathToFileURL(modulePath).href).then((module) => (typeof module.default === 'function' ? module.default : null))
+    : null;
+  handlerCache.set(modulePath, handler);
+  return handler;
 }
 
-async function handleApi(req, res, pathname) {
-  const handler = await loadHandler(pathname);
+/**
+ * Resolves an /api request to a handler the way Vercel does:
+ *   1. an exact file (`api/automations/list.js` -> `/api/automations/list`)
+ *   2. otherwise a dynamic route (`api/automations/[action].js` -> one segment)
+ * and exposes the dynamic segment as `req.query.action`.
+ */
+async function resolveApiHandler(pathname) {
+  // A decoded segment must never traverse or smuggle in a path separator.
+  const segments = pathname.split('/').filter(Boolean); // ['api', group, action]
+  if (segments.some((segment) => segment === '.' || segment === '..' || /[\\/\0]/.test(segment))) {
+    return { handler: null, action: null };
+  }
+
+  const exact = await loadHandler(join(ROOT, `${pathname}.js`));
+  if (exact) return { handler: exact, action: null };
+
+  if (segments.length === 3 && segments[0] === 'api') {
+    const dynamic = await loadHandler(join(API_ROOT, segments[1], '[action].js'));
+    if (dynamic) return { handler: dynamic, action: segments[2] };
+  }
+  return { handler: null, action: null };
+}
+
+async function handleApi(req, res, pathname, searchParams) {
+  const { handler, action } = await resolveApiHandler(pathname);
   if (!handler) {
     res.statusCode = 404;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: `No API route for ${pathname}` } }));
     return;
   }
+
+  // Vercel populates req.query for every function; the route parameter wins.
+  req.query = { ...Object.fromEntries(searchParams), ...(action === null ? {} : { action }) };
 
   try {
     await handler(req, res);
@@ -116,7 +144,7 @@ const server = createServer(async (req, res) => {
   const pathname = decodeURIComponent(url.pathname);
 
   if (pathname.startsWith('/api/')) {
-    return handleApi(req, res, pathname.replace(/\/+$/, ''));
+    return handleApi(req, res, pathname.replace(/\/+$/, ''), url.searchParams);
   }
 
   const candidate = join(ROOT, pathname);

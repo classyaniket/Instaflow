@@ -14,7 +14,10 @@ import { createFakeBackend } from './webhook-store.js';
 
 const env = applyTestEnv();
 
-const { default: callback } = await import('../api/auth/instagram-callback.js');
+// The handler now lives in api/_lib/handlers/ and is reached through the
+// consolidated function api/auth/[action].js (public URL unchanged). The
+// router-level test for the same flow is in tests/api-endpoints.test.js.
+const { default: callback } = await import('../api/_lib/handlers/auth/instagram-callback.js');
 const { decryptSecret, createSignedState } = await import('../api/_lib/crypto.js');
 const { enableWebhookSubscriptions, getWebhookSubscriptions } = await import('../api/_lib/meta.js');
 

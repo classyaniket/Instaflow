@@ -3,15 +3,18 @@
  * Sends a direct message inside an existing Instagram conversation.
  * Enforces the standard 24-hour messaging window and refuses to invent
  * delivery status: the stored row reflects Meta's response only.
+ *
+ * Dispatched by api/instagram/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest, conflict, notFound, forbidden } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { readJsonBody } from '../_lib/http.js';
-import { cleanText, isUuid, LIMITS } from '../_lib/validation.js';
-import { sendDirectMessage } from '../_lib/meta.js';
-import { selectOne, insert, update } from '../_lib/supabase.js';
+import { createHandler, sendOk, badRequest, conflict, notFound, forbidden } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { readJsonBody } from '../../http.js';
+import { cleanText, isUuid, LIMITS } from '../../validation.js';
+import { sendDirectMessage } from '../../meta.js';
+import { selectOne, insert, update } from '../../supabase.js';
 
 const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
