@@ -43,6 +43,12 @@ const ACCESS_TOKEN = 'valid-access-token';
 const AUTH = { authorization: `Bearer ${ACCESS_TOKEN}`, 'content-type': 'application/json' };
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
+/** Shape of a pre-2025 Supabase key: a JWT whose payload carries a `role` claim. */
+function legacyJwt(role) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ role, iss: 'supabase' })}.signature`;
+}
+
 /* -------------------------------- harness ------------------------------- */
 
 function invoke(handler, { method = 'GET', url = '/', headers = {}, body } = {}) {
@@ -193,14 +199,175 @@ test('GET /api/config returns browser-safe configuration and no secrets', async 
   assert.equal(response.json.ok, true);
   assert.equal(response.json.data.configured, true);
   assert.equal(response.json.data.supabaseUrl, 'https://test-project.supabase.co');
-  assert.equal(response.json.data.supabaseAnonKey, 'test-anon-key');
+  assert.equal(response.json.data.supabasePublishableKey, 'test-publishable-key');
+  // Deprecated alias for clients cached by the previous deployment.
+  assert.equal(response.json.data.supabaseAnonKey, 'test-publishable-key');
+  assert.deepEqual(response.json.data.setupMissing, []);
+  assert.deepEqual(response.json.data.setupInvalid, []);
   assert.equal(response.json.data.graphApiVersionLabel, 'v27.0');
   assert.equal(response.headers['cache-control'], 'no-store, max-age=0');
   // Server-only values never leave the function.
-  assert.ok(!response.text.includes('test-service-role-key'));
+  assert.ok(!response.text.includes('test-secret-key'));
   assert.ok(!response.text.includes(env.META_APP_SECRET));
   assert.ok(!response.text.includes(env.META_WEBHOOK_VERIFY_TOKEN));
   assert.ok(!response.text.includes(env.ENCRYPTION_KEY));
+});
+
+test('GET /api/config never hands the secret key to the browser', async () => {
+  buildBackend();
+  const secret = 'sb_secret_do-not-leak-this-value';
+  applyTestEnv({ SUPABASE_PUBLISHABLE_KEY: secret });
+
+  try {
+    const response = await invoke(config, { url: '/api/config' });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.json.data.configured, false);
+    assert.equal(response.json.data.supabasePublishableKey, null);
+    assert.equal(response.json.data.supabaseAnonKey, null);
+    assert.equal(response.json.data.supabaseUrl, null);
+    assert.deepEqual(response.json.data.setupInvalid, ['SUPABASE_PUBLISHABLE_KEY']);
+    assert.ok(!response.text.includes(secret));
+    assert.ok(!response.text.includes('do-not-leak-this-value'));
+  } finally {
+    applyTestEnv();
+  }
+});
+
+test('a legacy service_role JWT in the publishable slot is refused as well', async () => {
+  buildBackend();
+  const legacySecret = legacyJwt('service_role');
+  applyTestEnv({ SUPABASE_PUBLISHABLE_KEY: legacySecret });
+
+  try {
+    const response = await invoke(config, { url: '/api/config' });
+    assert.equal(response.json.data.configured, false);
+    assert.equal(response.json.data.supabasePublishableKey, null);
+    assert.deepEqual(response.json.data.setupInvalid, ['SUPABASE_PUBLISHABLE_KEY']);
+    assert.ok(!response.text.includes(legacySecret));
+  } finally {
+    applyTestEnv();
+  }
+});
+
+test('a publishable key in the secret slot is refused before any query runs', async () => {
+  const backend = buildBackend();
+  applyTestEnv({ SUPABASE_SECRET_KEY: 'sb_publishable_not-a-secret' });
+
+  try {
+    const response = await invoke(automationsRouter, {
+      method: 'GET',
+      url: '/api/automations/list',
+      headers: AUTH,
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.json.error.code, 'SETUP_REQUIRED');
+    assert.deepEqual(response.json.error.details.invalid, ['SUPABASE_SECRET_KEY']);
+    // Authentication against Supabase was never attempted.
+    assert.equal(backend.calls.fetch.length, 0);
+  } finally {
+    applyTestEnv();
+  }
+});
+
+test('legacy anon / service_role JWT keys are still accepted in the right slots', async () => {
+  const backend = buildBackend();
+  applyTestEnv({
+    SUPABASE_PUBLISHABLE_KEY: legacyJwt('anon'),
+    SUPABASE_SECRET_KEY: legacyJwt('service_role'),
+  });
+
+  try {
+    const response = await invoke(config, { url: '/api/config' });
+    assert.equal(response.json.data.configured, true);
+    assert.equal(response.json.data.supabasePublishableKey, legacyJwt('anon'));
+
+    const list = await invoke(automationsRouter, { method: 'GET', url: '/api/automations/list', headers: AUTH });
+    assert.equal(list.status, 200);
+    assert.equal(list.json.data.automations.length, 1);
+    const authCall = backend.calls.fetch.find((call) => call.url.endsWith('/auth/v1/user'));
+    assert.ok(authCall, 'the request was authenticated');
+    assert.equal(authCall.apikey, legacyJwt('anon'));
+  } finally {
+    applyTestEnv();
+  }
+});
+
+test('each Supabase key is used only for its purpose', async () => {
+  const backend = buildBackend();
+  const list = await invoke(automationsRouter, { url: '/api/automations/list?status=all&limit=10', headers: AUTH });
+  assert.equal(list.status, 200);
+
+  // Token verification uses the publishable key plus the caller's access token.
+  const authCall = backend.calls.fetch.find((call) => call.url.endsWith('/auth/v1/user'));
+  assert.ok(authCall, 'the request was authenticated');
+  assert.equal(authCall.apikey, 'test-publishable-key');
+  assert.equal(authCall.authorization, `Bearer ${ACCESS_TOKEN}`);
+
+  // Table access uses the secret key and nothing else. A key that is undefined
+  // or renamed fails here, because the fake backend rejects keyless requests.
+  const dataCalls = backend.calls.fetch.filter((call) => call.url.includes('/rest/v1/'));
+  assert.ok(dataCalls.length > 0, 'the handler queried the database');
+  for (const call of dataCalls) {
+    assert.equal(call.apikey, 'test-secret-key', call.url);
+    assert.equal(call.authorization, 'Bearer test-secret-key', call.url);
+  }
+
+  // The browser key never authorises data access.
+  const withPublishable = backend.calls.fetch.filter((call) => call.apikey === 'test-publishable-key');
+  assert.deepEqual(withPublishable.map((call) => new URL(call.url).pathname), ['/auth/v1/user']);
+});
+
+test('until the Meta credentials are configured the deployment fails closed', async () => {
+  buildBackend();
+  // What the operator has today: Supabase + webhook token + encryption key set,
+  // the three Meta app variables still missing.
+  applyTestEnv({ META_APP_ID: undefined, META_APP_SECRET: undefined, META_REDIRECT_URI: undefined });
+
+  try {
+    const status = await invoke(config, { url: '/api/config' });
+    assert.equal(status.status, 200);
+    assert.equal(status.json.data.configured, false);
+    assert.deepEqual(status.json.data.setupMissing, ['META_APP_ID', 'META_APP_SECRET', 'META_REDIRECT_URI']);
+    // No Supabase values are published while the deployment is incomplete.
+    assert.equal(status.json.data.supabaseUrl, null);
+    assert.equal(status.json.data.supabasePublishableKey, null);
+    assert.ok(!status.text.includes('test-publishable-key'));
+    assert.ok(!status.text.includes('test-secret-key'));
+    assert.ok(!status.text.includes(env.META_WEBHOOK_VERIFY_TOKEN));
+
+    // Every entry point refuses to do anything, naming only the variables.
+    const probes = [
+      [authRouter, 'POST', '/api/auth/instagram-connect', { authorization: `Bearer ${ACCESS_TOKEN}`, ...JSON_HEADERS }],
+      [authRouter, 'GET', '/api/auth/instagram-callback?code=x&state=y', {}],
+      [authRouter, 'POST', '/api/auth/disconnect', { authorization: `Bearer ${ACCESS_TOKEN}`, ...JSON_HEADERS }],
+      [automationsRouter, 'GET', '/api/automations/list', { authorization: `Bearer ${ACCESS_TOKEN}` }],
+      [instagramRouter, 'GET', '/api/instagram/get-account', { authorization: `Bearer ${ACCESS_TOKEN}` }],
+      [instagramRouter, 'POST', '/api/instagram/subscribe-webhooks', { authorization: `Bearer ${ACCESS_TOKEN}`, ...JSON_HEADERS }],
+      [analytics, 'GET', '/api/analytics/overview', { authorization: `Bearer ${ACCESS_TOKEN}` }],
+    ];
+    for (const [handler, method, url, headers] of probes) {
+      const response = await invoke(handler, { method, url, headers, body: method === 'POST' ? {} : undefined });
+      assert.equal(response.status, 503, `${method} ${url}`);
+      assert.equal(response.json.error.code, 'SETUP_REQUIRED');
+      assert.deepEqual(response.json.error.details.missing, ['META_APP_ID', 'META_APP_SECRET', 'META_REDIRECT_URI']);
+      assert.ok(!response.text.includes(env.META_WEBHOOK_VERIFY_TOKEN));
+      assert.ok(!response.text.includes(env.ENCRYPTION_KEY));
+    }
+
+    // The webhook refuses the verification handshake instead of echoing anything.
+    const url = new URL('https://instaflow.test/api/webhooks/instagram');
+    url.searchParams.set('hub.mode', 'subscribe');
+    url.searchParams.set('hub.verify_token', env.META_WEBHOOK_VERIFY_TOKEN);
+    url.searchParams.set('hub.challenge', '1158201444');
+    const handshake = await webhook(new Request(url, { method: 'GET' }));
+    const body = await handshake.text();
+    assert.equal(handshake.status, 503);
+    assert.ok(!body.includes('1158201444'));
+    assert.ok(!body.includes(env.META_WEBHOOK_VERIFY_TOKEN));
+  } finally {
+    applyTestEnv();
+  }
 });
 
 /* ---------------------------------- auth --------------------------------- */

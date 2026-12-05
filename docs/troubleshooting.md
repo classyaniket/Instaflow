@@ -17,7 +17,11 @@ A required variable is missing or malformed. The `details.missing` /
 
 - `ENCRYPTION_KEY` is not base64 of 32 bytes (must be 44 chars ending `=`).
 - `SUPABASE_URL` has a trailing slash or a path (`/rest/v1`).
-- `SUPABASE_SERVICE_ROLE_KEY` is the publishable key instead of the secret key.
+- `SUPABASE_SECRET_KEY` is the publishable key instead of the secret key (or the
+  two are swapped) — both directions are rejected.
+- The Supabase variables are still named `SUPABASE_ANON_KEY` /
+  `SUPABASE_SERVICE_ROLE_KEY`. They were renamed to `SUPABASE_PUBLISHABLE_KEY` /
+  `SUPABASE_SECRET_KEY`; rename them in Vercel and redeploy.
 - `META_GRAPH_API_VERSION` is `27` instead of `27.0` (rejected on purpose).
 
 ### "ENCRYPTION_KEY must be the base64 encoding of exactly 32 bytes"
@@ -152,14 +156,14 @@ Authentication → URL Configuration → Redirect URLs include
 
 Access tokens last one hour and refresh automatically. A 401 during a refresh
 clears the session and redirects to login. If it happens constantly, confirm the
-anon key matches the project.
+publishable key matches the project.
 
 ## Security-related behaviour
 
 ### `instagram_accounts` returns a permission error for `access_token_encrypted`
 
 That is correct: the column is revoked from `authenticated` on purpose. Only
-serverless functions with the service-role key can read it.
+serverless functions with the secret key can read it.
 
 ### Service worker caching user data?
 

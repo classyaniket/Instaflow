@@ -179,7 +179,7 @@ if (existsSync(envExamplePath)) {
     }
   }
   const requiredNames = [
-    'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'META_APP_ID', 'META_APP_SECRET',
+    'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'META_APP_ID', 'META_APP_SECRET',
     'META_GRAPH_API_VERSION', 'META_REDIRECT_URI', 'META_WEBHOOK_VERIFY_TOKEN', 'APP_BASE_URL', 'APP_ENV',
     'ENCRYPTION_KEY', 'RATE_LIMIT_MAX_REQUESTS', 'RATE_LIMIT_WINDOW_SECONDS',
   ];
@@ -272,12 +272,23 @@ if (!/graphVersionLabel/.test(metaSource)) fail('meta.js must build request URLs
 const envDocs = join(ROOT, 'docs/environment-variables.md');
 if (existsSync(envDocs)) {
   const docs = readFileSync(envDocs, 'utf8');
-  for (const name of ['META_GRAPH_API_VERSION', 'ENCRYPTION_KEY', 'META_WEBHOOK_VERIFY_TOKEN', 'SUPABASE_SERVICE_ROLE_KEY']) {
+  for (const name of ['META_GRAPH_API_VERSION', 'ENCRYPTION_KEY', 'META_WEBHOOK_VERIFY_TOKEN', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY']) {
     if (!docs.includes(name)) fail(`docs/environment-variables.md must document ${name}`);
   }
   if (!/Vercel/.test(docs)) fail('docs/environment-variables.md must explain where variables go in Vercel');
 } else {
   fail('docs/environment-variables.md is missing');
+}
+
+/* --------------- 11. Retired Supabase variable names are gone ------------ */
+// Code and configuration must read the current key names only. Markdown is
+// exempt so the docs can explain the rename to operators.
+const RETIRED_SUPABASE_NAMES = /\bSUPABASE_(ANON_KEY|SERVICE_ROLE_KEY)\b/;
+for (const file of walk(ROOT)) {
+  if (!['.js', '.json', '.html', '.example'].includes(extname(file)) && !file.endsWith('.env.example')) continue;
+  if (RETIRED_SUPABASE_NAMES.test(readFileSync(file, 'utf8'))) {
+    fail(`${relative(ROOT, file)} still references a retired Supabase variable name (use SUPABASE_PUBLISHABLE_KEY / SUPABASE_SECRET_KEY)`);
+  }
 }
 
 /* ------------------------------- Report --------------------------------- */

@@ -322,6 +322,17 @@ export function createFakeBackend({
     const rawBody = init.body === undefined || init.body === null ? '' : String(init.body);
 
     if (url.hostname.endsWith('.supabase.co')) {
+      // Record and require the credentials, exactly as PostgREST does: a request
+      // without an API key is rejected. This catches a key that was renamed,
+      // mistyped or left undefined in the client — a fake backend that ignores
+      // headers would hide that until production.
+      const headers = init.headers || {};
+      const call = calls.fetch[calls.fetch.length - 1];
+      call.apikey = headers.apikey || '';
+      call.authorization = headers.Authorization || headers.authorization || '';
+      if (!call.apikey) {
+        return jsonResponse({ message: 'No API key found in request', code: 'PGRST301' }, 401);
+      }
       if (url.pathname === '/auth/v1/user') return handleAuthUser(init);
       return handleSupabase(method, url, rawBody);
     }

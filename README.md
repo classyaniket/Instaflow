@@ -132,7 +132,7 @@ npm install          # no dependencies; validates package.json
 cp .env.example .env # then fill in values
 npm run dev          # http://localhost:3000 (static + /api via scripts/dev-server.js)
 npm run dev:vercel   # optional: vercel dev, if you have the CLI and a linked project
-npm test             # 121 tests
+npm test             # 130 tests
 npm run check        # static verification
 npm run functions    # Vercel function audit (must stay at 12 or fewer)
 ```
@@ -147,8 +147,8 @@ Set `META_GRAPH_API_VERSION=27.0`.
 | Variable | Secret | Notes |
 | --- | --- | --- |
 | `SUPABASE_URL` | no | project URL |
-| `SUPABASE_ANON_KEY` | no | RLS-protected browser key |
-| `SUPABASE_SERVICE_ROLE_KEY` | **yes** | server only |
+| `SUPABASE_PUBLISHABLE_KEY` | no | RLS-protected browser key |
+| `SUPABASE_SECRET_KEY` | **yes** | server only |
 | `META_APP_ID` | no | from the Meta app |
 | `META_APP_SECRET` | **yes** | OAuth + webhook HMAC |
 | `META_GRAPH_API_VERSION` | no | `27.0` |
@@ -277,7 +277,7 @@ to that group's `[action].js`, and run `npm run functions` (also part of
 ## Testing
 
 ```bash
-npm test        # 121 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, function count
+npm test        # 130 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, function count
 npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan, Vercel function budget
 npm run functions # lists the deployed functions and enforces the 12-function Hobby limit
 ```

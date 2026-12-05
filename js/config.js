@@ -35,7 +35,7 @@ export function getConfig() {
 }
 
 export function isConfigured() {
-  return Boolean(cached?.configured && cached?.supabaseUrl && cached?.supabaseAnonKey);
+  return Boolean(cached?.configured && cached?.supabaseUrl && cached?.supabasePublishableKey);
 }
 
 export function graphApiVersionLabel() {
