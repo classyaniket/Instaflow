@@ -35,7 +35,21 @@ export function getConfig() {
 }
 
 export function isConfigured() {
-  return Boolean(cached?.configured && cached?.supabaseUrl && cached?.supabaseAnonKey);
+  return Boolean(cached?.configured && cached?.supabaseUrl && cached?.supabasePublishableKey);
+}
+
+/**
+ * Everything the setup screen needs, without any server-only value:
+ * missing / invalid variable NAMES, retired names that should be renamed, and
+ * the missing names grouped by capability.
+ */
+export function getSetupStatus() {
+  return {
+    missing: Array.isArray(cached?.setupMissing) ? cached.setupMissing : [],
+    invalid: Array.isArray(cached?.setupInvalid) ? cached.setupInvalid : [],
+    legacy: Array.isArray(cached?.setupLegacy) ? cached.setupLegacy : [],
+    groups: Array.isArray(cached?.setupGroups) ? cached.setupGroups : [],
+  };
 }
 
 export function graphApiVersionLabel() {

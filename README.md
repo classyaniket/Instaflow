@@ -144,11 +144,17 @@ Full walkthrough: [`docs/installation.md`](docs/installation.md).
 One `META_GRAPH_API_VERSION`, one `ENCRYPTION_KEY`, no duplicates, no aliases.
 Set `META_GRAPH_API_VERSION=27.0`.
 
+Supabase keys use the current names: `SUPABASE_PUBLISHABLE_KEY` (browser-safe,
+RLS-protected) and `SUPABASE_SECRET_KEY` (server only). The retired
+The retired `SUPABASE_ANON_KEY` → `SUPABASE_PUBLISHABLE_KEY` and
+`SUPABASE_SERVICE_ROLE_KEY` → `SUPABASE_SECRET_KEY` names are not read — rename them
+if the setup screen reports them.
+
 | Variable | Secret | Notes |
 | --- | --- | --- |
 | `SUPABASE_URL` | no | project URL |
-| `SUPABASE_ANON_KEY` | no | RLS-protected browser key |
-| `SUPABASE_SERVICE_ROLE_KEY` | **yes** | server only |
+| `SUPABASE_PUBLISHABLE_KEY` | no | publishable (`anon`) key, RLS-protected, sent to the browser |
+| `SUPABASE_SECRET_KEY` | **yes** | secret (`service_role`) key, server only |
 | `META_APP_ID` | no | from the Meta app |
 | `META_APP_SECRET` | **yes** | OAuth + webhook HMAC |
 | `META_GRAPH_API_VERSION` | no | `27.0` |
@@ -163,6 +169,17 @@ Set `META_GRAPH_API_VERSION=27.0`.
 The Graph API version is validated at boot: `27.0` and `v27.0` are accepted and
 normalised, retired versions (< `21.0`) are rejected, and every Instagram request
 inherits the configured value.
+
+**Meta variables are mandatory for Instagram, not for starting the app.**
+`META_APP_ID`, `META_APP_SECRET` and `META_REDIRECT_URI` are required for
+"Connect Instagram"; `META_WEBHOOK_VERIFY_TOKEN` is additionally required for
+comment webhooks. Until they are set, the app shows a safe setup screen — no
+secret is rendered, and every privileged endpoint returns `503 SETUP_REQUIRED`
+instead of half-working. `META_GRAPH_API_VERSION` defaults to `27.0`.
+
+The app also refuses to run if `SUPABASE_SECRET_KEY` contains a publishable key, or
+if a secret key is pasted into `SUPABASE_PUBLISHABLE_KEY` (which would ship it to
+the browser).
 
 Complete reference (formats, generation, setup order, Vercel location, redeploy
 rules): [`docs/environment-variables.md`](docs/environment-variables.md).

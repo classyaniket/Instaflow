@@ -6,8 +6,8 @@ export const TEST_ENCRYPTION_KEY = randomBytes(32).toString('base64');
 export function applyTestEnv(overrides = {}) {
   const values = {
     SUPABASE_URL: 'https://test-project.supabase.co',
-    SUPABASE_ANON_KEY: 'test-anon-key',
-    SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+    SUPABASE_PUBLISHABLE_KEY: 'test-publishable-key',
+    SUPABASE_SECRET_KEY: 'test-secret-key',
     META_APP_ID: '1234567890',
     META_APP_SECRET: 'test-app-secret',
     META_GRAPH_API_VERSION: '27.0',

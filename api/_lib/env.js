@@ -5,6 +5,14 @@
  * variables: the Graph API version and the encryption key each appear exactly
  * once, and every consumer imports them from here.
  *
+ * Supabase keys use the current project-wide names:
+ *   SUPABASE_PUBLISHABLE_KEY  browser-safe, RLS-protected
+ *   SUPABASE_SECRET_KEY       server only, bypasses RLS
+ *
+ * The retired names SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY are NOT read.
+ * They are only recognised so the setup screen can tell an operator exactly
+ * which variable to rename.
+ *
  * Nothing in this module may be imported by browser code.
  */
 
@@ -12,6 +20,52 @@ const GRAPH_VERSION_FALLBACK = '27.0';
 const GRAPH_VERSION_MIN = 21.0; // v20.0 and older are retired by Meta.
 const GRAPH_VERSION_PATTERN = /^\d{1,2}\.\d$/;
 const BASE64_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
+const SUPABASE_URL_PATTERN = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.supabase\.(co|in)$/i;
+
+/** Retired variable name -> current name. Used for actionable hints only. */
+const LEGACY_VARIABLE_NAMES = Object.freeze({
+  SUPABASE_ANON_KEY: 'SUPABASE_PUBLISHABLE_KEY',
+  SUPABASE_SERVICE_ROLE_KEY: 'SUPABASE_SECRET_KEY',
+});
+
+/** Every variable a deployed InstaFlow must have before it will serve traffic. */
+export const REQUIRED_VARIABLES = Object.freeze([
+  'SUPABASE_URL',
+  'SUPABASE_PUBLISHABLE_KEY',
+  'SUPABASE_SECRET_KEY',
+  'META_APP_ID',
+  'META_APP_SECRET',
+  'META_REDIRECT_URI',
+  'META_WEBHOOK_VERIFY_TOKEN',
+  'ENCRYPTION_KEY',
+]);
+
+/**
+ * Public grouping used by the setup screen so an operator can see which
+ * capability each missing name unlocks. Names only — never values.
+ */
+export const VARIABLE_GROUPS = Object.freeze([
+  Object.freeze({
+    id: 'supabase',
+    label: 'Supabase (auth + database)',
+    variables: Object.freeze(['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY']),
+  }),
+  Object.freeze({
+    id: 'security',
+    label: 'Security',
+    variables: Object.freeze(['ENCRYPTION_KEY']),
+  }),
+  Object.freeze({
+    id: 'instagram',
+    label: 'Instagram (Meta app)',
+    variables: Object.freeze([
+      'META_APP_ID',
+      'META_APP_SECRET',
+      'META_REDIRECT_URI',
+      'META_WEBHOOK_VERIFY_TOKEN',
+    ]),
+  }),
+]);
 
 export class ConfigError extends Error {
   constructor(message, { missing = [], invalid = [] } = {}) {
@@ -79,6 +133,34 @@ export function assertEncryptionKey(raw) {
   return value;
 }
 
+/**
+ * Reads the `role` claim of a Supabase JWT without verifying it. This is only
+ * used to catch an obvious key mix-up (a secret key pasted into the public
+ * slot); it never authenticates anything.
+ */
+function jwtRole(value) {
+  const parts = String(value ?? '').split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload?.role === 'string' ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
+function looksLikeSecretKey(value) {
+  if (!value) return false;
+  if (value.startsWith('sb_secret_')) return true;
+  return jwtRole(value) === 'service_role';
+}
+
+function looksLikePublishableKey(value) {
+  if (!value) return false;
+  if (value.startsWith('sb_publishable_')) return true;
+  return jwtRole(value) === 'anon';
+}
+
 export function baseUrl() {
   const raw = read('APP_BASE_URL') || (read('VERCEL_URL') ? `https://${read('VERCEL_URL')}` : '');
   if (!raw) {
@@ -97,64 +179,76 @@ export function baseUrl() {
   }
 }
 
-/** Returns a fully validated, immutable configuration snapshot. */
-export function getEnv() {
-  const missing = [];
+/**
+ * One pass over the required variables: presence, format and key-mix-up checks.
+ * Shared by getEnv() (which throws) and getConfigStatus() (which reports), so
+ * the setup screen and the runtime can never disagree.
+ */
+export function inspectConfig() {
+  const values = {
+    SUPABASE_URL: read('SUPABASE_URL').replace(/\/+$/, ''),
+    SUPABASE_PUBLISHABLE_KEY: read('SUPABASE_PUBLISHABLE_KEY'),
+    SUPABASE_SECRET_KEY: read('SUPABASE_SECRET_KEY'),
+    META_APP_ID: read('META_APP_ID'),
+    META_APP_SECRET: read('META_APP_SECRET'),
+    META_REDIRECT_URI: read('META_REDIRECT_URI'),
+    META_WEBHOOK_VERIFY_TOKEN: read('META_WEBHOOK_VERIFY_TOKEN'),
+    ENCRYPTION_KEY: read('ENCRYPTION_KEY'),
+  };
+
+  const missing = REQUIRED_VARIABLES.filter((name) => !values[name]);
   const invalid = [];
   const errors = [];
+  const fail = (name, message) => {
+    if (!invalid.includes(name)) invalid.push(name);
+    errors.push(message);
+  };
 
-  const supabaseUrl = read('SUPABASE_URL').replace(/\/+$/, '');
-  const supabaseAnonKey = read('SUPABASE_ANON_KEY');
-  const serviceRoleKey = read('SUPABASE_SERVICE_ROLE_KEY');
-  const metaAppId = read('META_APP_ID');
-  const metaAppSecret = read('META_APP_SECRET');
-  const redirectUri = read('META_REDIRECT_URI');
-  const verifyToken = read('META_WEBHOOK_VERIFY_TOKEN');
-  const encryptionKey = read('ENCRYPTION_KEY');
-
-  for (const [name, value] of Object.entries({
-    SUPABASE_URL: supabaseUrl,
-    SUPABASE_ANON_KEY: supabaseAnonKey,
-    SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
-    META_APP_ID: metaAppId,
-    META_APP_SECRET: metaAppSecret,
-    META_REDIRECT_URI: redirectUri,
-    META_WEBHOOK_VERIFY_TOKEN: verifyToken,
-    ENCRYPTION_KEY: encryptionKey,
-  })) {
-    if (!value) missing.push(name);
+  if (values.SUPABASE_URL && !SUPABASE_URL_PATTERN.test(values.SUPABASE_URL)) {
+    fail('SUPABASE_URL', 'SUPABASE_URL must be the https://<project-ref>.supabase.co URL.');
   }
 
-  if (supabaseUrl && !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.supabase\.(co|in)$/i.test(supabaseUrl)) {
-    invalid.push('SUPABASE_URL');
-    errors.push('SUPABASE_URL must be the https://<project-ref>.supabase.co URL.');
+  // A secret key in the public slot would be shipped to every browser by
+  // /api/config. Refuse to treat the deployment as configured.
+  if (values.SUPABASE_PUBLISHABLE_KEY && looksLikeSecretKey(values.SUPABASE_PUBLISHABLE_KEY)) {
+    fail(
+      'SUPABASE_PUBLISHABLE_KEY',
+      'SUPABASE_PUBLISHABLE_KEY contains a secret key. It is delivered to the browser, so it must be the publishable / anon key.'
+    );
   }
-  if (serviceRoleKey && serviceRoleKey.startsWith('sb_publishable_')) {
-    invalid.push('SUPABASE_SERVICE_ROLE_KEY');
-    errors.push('SUPABASE_SERVICE_ROLE_KEY looks like a publishable key. Use the secret/service_role key.');
+  if (values.SUPABASE_SECRET_KEY && looksLikePublishableKey(values.SUPABASE_SECRET_KEY)) {
+    fail(
+      'SUPABASE_SECRET_KEY',
+      'SUPABASE_SECRET_KEY contains a publishable key. Server-side database access needs the secret / service_role key.'
+    );
   }
-  if (redirectUri) {
+  if (
+    values.SUPABASE_PUBLISHABLE_KEY &&
+    values.SUPABASE_SECRET_KEY &&
+    values.SUPABASE_PUBLISHABLE_KEY === values.SUPABASE_SECRET_KEY
+  ) {
+    fail('SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY must be different keys.');
+    fail('SUPABASE_SECRET_KEY', 'SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY must be different keys.');
+  }
+
+  if (values.META_REDIRECT_URI) {
     try {
-      const url = new URL(redirectUri);
+      const url = new URL(values.META_REDIRECT_URI);
       if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
-        invalid.push('META_REDIRECT_URI');
-        errors.push('META_REDIRECT_URI must be HTTPS in production.');
+        fail('META_REDIRECT_URI', 'META_REDIRECT_URI must be HTTPS in production.');
       }
     } catch {
-      invalid.push('META_REDIRECT_URI');
-      errors.push('META_REDIRECT_URI is not a valid absolute URL.');
+      fail('META_REDIRECT_URI', 'META_REDIRECT_URI is not a valid absolute URL.');
     }
   }
-  if (verifyToken && verifyToken.length < 16) {
-    invalid.push('META_WEBHOOK_VERIFY_TOKEN');
-    errors.push('META_WEBHOOK_VERIFY_TOKEN must be at least 16 characters of random data.');
+  if (values.META_WEBHOOK_VERIFY_TOKEN && values.META_WEBHOOK_VERIFY_TOKEN.length < 16) {
+    fail('META_WEBHOOK_VERIFY_TOKEN', 'META_WEBHOOK_VERIFY_TOKEN must be at least 16 characters of random data.');
   }
-  if (encryptionKey) {
+  if (values.ENCRYPTION_KEY) {
     try {
-      assertEncryptionKey(encryptionKey);
+      assertEncryptionKey(values.ENCRYPTION_KEY);
     } catch (error) {
-      invalid.push('ENCRYPTION_KEY');
-      errors.push(error.message);
+      fail('ENCRYPTION_KEY', error.message);
     }
   }
 
@@ -162,14 +256,39 @@ export function getEnv() {
   try {
     graphVersion = normalizeGraphVersion(read('META_GRAPH_API_VERSION'));
   } catch (error) {
-    invalid.push('META_GRAPH_API_VERSION');
-    errors.push(error.message);
+    fail('META_GRAPH_API_VERSION', error.message);
     graphVersion = GRAPH_VERSION_FALLBACK;
   }
 
-  if (missing.length || errors.length) {
+  // Old variables are never consumed; surface them so a rename is obvious.
+  const legacy = Object.entries(LEGACY_VARIABLE_NAMES)
+    .filter(([from, to]) => !values[to] && read(from))
+    .map(([from, to]) => ({ from, to }));
+
+  return Object.freeze({
+    values: Object.freeze(values),
+    missing: Object.freeze(missing),
+    invalid: Object.freeze(invalid),
+    errors: Object.freeze(errors),
+    legacy: Object.freeze(legacy),
+    graphVersion,
+    graphVersionLabel: `v${graphVersion}`,
+  });
+}
+
+/** Returns a fully validated, immutable configuration snapshot. */
+export function getEnv() {
+  const inspection = inspectConfig();
+  const { values, missing, invalid, errors, legacy, graphVersion } = inspection;
+
+  const legacyHints = legacy.map(
+    ({ from, to }) => `The retired variable ${from} is still set. Rename it to ${to}; the old name is no longer read.`
+  );
+  const problems = [...errors, ...legacyHints];
+
+  if (missing.length || problems.length) {
     throw new ConfigError(
-      `InstaFlow is not configured yet. Missing: ${missing.join(', ') || 'none'}. ${errors.join(' ')}`,
+      `InstaFlow is not configured yet. Missing: ${missing.join(', ') || 'none'}. ${problems.join(' ')}`.trim(),
       { missing, invalid }
     );
   }
@@ -178,21 +297,21 @@ export function getEnv() {
     nodeEnv: read('NODE_ENV') || 'development',
     appEnv: read('APP_ENV') || read('NODE_ENV') || 'development',
     baseUrl: baseUrl(),
-    supabaseUrl,
-    supabaseAnonKey,
-    supabaseServiceRoleKey: serviceRoleKey,
+    supabaseUrl: values.SUPABASE_URL,
+    supabasePublishableKey: values.SUPABASE_PUBLISHABLE_KEY,
+    supabaseSecretKey: values.SUPABASE_SECRET_KEY,
     meta: Object.freeze({
-      appId: metaAppId,
-      appSecret: metaAppSecret,
-      redirectUri,
-      webhookVerifyToken: verifyToken,
+      appId: values.META_APP_ID,
+      appSecret: values.META_APP_SECRET,
+      redirectUri: values.META_REDIRECT_URI,
+      webhookVerifyToken: values.META_WEBHOOK_VERIFY_TOKEN,
       graphVersion,
       graphVersionLabel: `v${graphVersion}`,
       graphHost: 'graph.instagram.com',
       oauthAuthorizeUrl: 'https://www.instagram.com/oauth/authorize',
       oauthTokenUrl: 'https://api.instagram.com/oauth/access_token',
     }),
-    encryptionKey,
+    encryptionKey: values.ENCRYPTION_KEY,
     rateLimit: Object.freeze({
       max: clampInt(read('RATE_LIMIT_MAX_REQUESTS'), 60, 1, 1000),
       windowSeconds: clampInt(read('RATE_LIMIT_WINDOW_SECONDS'), 60, 1, 3600),
@@ -214,33 +333,24 @@ function clampInt(raw, fallback, min, max) {
 /**
  * Safe, non-secret configuration status. Used by /api/config and by API error
  * responses so the UI can explain what an operator still has to set up.
+ *
+ * Only variable names are ever returned — never values.
  */
 export function getConfigStatus() {
-  const names = [
-    'SUPABASE_URL',
-    'SUPABASE_ANON_KEY',
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'META_APP_ID',
-    'META_APP_SECRET',
-    'META_REDIRECT_URI',
-    'META_WEBHOOK_VERIFY_TOKEN',
-    'ENCRYPTION_KEY',
-  ];
-  const missing = names.filter((name) => !read(name));
-  let graphVersion;
-  let graphVersionValid = true;
-  try {
-    graphVersion = normalizeGraphVersion(read('META_GRAPH_API_VERSION'));
-  } catch {
-    graphVersionValid = false;
-    graphVersion = normalizeGraphVersion('');
-  }
+  const inspection = inspectConfig();
   return {
-    configured: missing.length === 0 && graphVersionValid,
-    missing,
-    invalid: graphVersionValid ? [] : ['META_GRAPH_API_VERSION'],
-    graphApiVersion: graphVersion,
-    graphApiVersionLabel: `v${graphVersion}`,
+    configured: inspection.missing.length === 0 && inspection.invalid.length === 0,
+    // Plain copies: callers may sort or serialize these safely.
+    missing: [...inspection.missing],
+    invalid: [...inspection.invalid],
+    legacy: inspection.legacy.map((entry) => ({ ...entry })),
+    groups: VARIABLE_GROUPS.map((group) => ({
+      id: group.id,
+      label: group.label,
+      missing: group.variables.filter((name) => inspection.missing.includes(name)),
+    })).filter((group) => group.missing.length > 0),
+    graphApiVersion: inspection.graphVersion,
+    graphApiVersionLabel: inspection.graphVersionLabel,
   };
 }
 

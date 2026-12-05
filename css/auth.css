@@ -40,3 +40,8 @@
 .password-meter span.is-strong { background: var(--color-success); }
 .password-meter span.is-medium { background: var(--color-warning); }
 .password-meter span.is-weak { background: var(--color-danger); }
+
+/* Setup screen (/api/config reports missing or invalid variables) */
+.setup-group { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-sunken); }
+.setup-list { margin: 6px 0 0; padding-left: var(--space-5); list-style: disc; }
+.setup-list code { word-break: break-all; }

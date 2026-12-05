@@ -5,8 +5,8 @@
  * RLS-protected reads, so shipping a large SDK would be unnecessary weight on
  * the entry-level Android devices this app targets.
  *
- * The anon key is public by design and protected by Row Level Security. The
- * service-role key never appears here.
+ * SUPABASE_PUBLISHABLE_KEY is public by design and protected by Row Level
+ * Security. SUPABASE_SECRET_KEY never appears in browser code.
  */
 
 import { getConfig } from './config.js';
@@ -28,7 +28,7 @@ export class AuthError extends Error {
 
 function config() {
   const cfg = getConfig();
-  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+  if (!cfg.supabaseUrl || !cfg.supabasePublishableKey) {
     throw new Error('Supabase is not configured for this deployment.');
   }
   return cfg;
@@ -76,8 +76,8 @@ async function authRequest(path, { method = 'POST', body, token, query = '' } = 
   const response = await fetch(`${cfg.supabaseUrl}/auth/v1/${path}${query}`, {
     method,
     headers: {
-      apikey: cfg.supabaseAnonKey,
-      Authorization: `Bearer ${token || cfg.supabaseAnonKey}`,
+      apikey: cfg.supabasePublishableKey,
+      Authorization: `Bearer ${token || cfg.supabasePublishableKey}`,
       'Content-Type': 'application/json',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -266,7 +266,7 @@ async function restRequest(table, { method = 'GET', params, body, prefer } = {})
   const response = await fetch(`${cfg.supabaseUrl}/rest/v1/${table}${buildQuery(params)}`, {
     method,
     headers: {
-      apikey: cfg.supabaseAnonKey,
+      apikey: cfg.supabasePublishableKey,
       Authorization: `Bearer ${session.access_token}`,
       'Content-Type': 'application/json',
       ...(prefer ? { Prefer: prefer } : {}),

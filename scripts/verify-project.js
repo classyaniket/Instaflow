@@ -164,6 +164,38 @@ for (const file of walk(ROOT, (candidate) => extname(candidate) === '.html')) {
 
 /* ------------------------- 5. Environment hygiene ----------------------- */
 
+/**
+ * Supabase renamed these variables. InstaFlow reads only the new names, so a
+ * leftover reference anywhere in the repo is a configuration bug.
+ * `api/_lib/env.js` is exempt: it names the old variables on purpose, to tell an
+ * operator which variable to rename.
+ */
+const RETIRED_VARIABLES = [
+  { from: 'SUPABASE_ANON_KEY', to: 'SUPABASE_PUBLISHABLE_KEY' },
+  { from: 'SUPABASE_SERVICE_ROLE_KEY', to: 'SUPABASE_SECRET_KEY' },
+];
+const RETIRED_SCAN_SKIP = ['api/_lib/env.js', 'scripts/verify-project.js'];
+const RETIRED_SCAN_EXTENSIONS = ['.js', '.md', '.json', '.html', '.sql', '.example'];
+for (const file of walk(ROOT)) {
+  const relativePath = relative(ROOT, file);
+  // Code and docs only: tests intentionally reference the retired names to prove
+  // they are no longer read.
+  if (relativePath.startsWith('tests/')) continue;
+  if (!RETIRED_SCAN_EXTENSIONS.some((extension) => file.endsWith(extension))) continue;
+  if (RETIRED_SCAN_SKIP.includes(relativePath)) continue;
+  const lines = readFileSync(file, 'utf8').split('\n');
+  for (const { from, to } of RETIRED_VARIABLES) {
+    for (const line of lines) {
+      // A rename hint ("SUPABASE_ANON_KEY → SUPABASE_PUBLISHABLE_KEY") is the one
+      // acceptable mention: the line must also carry the current name.
+      if (line.includes(from) && !line.includes(to)) {
+        fail(`${relativePath} references retired variable ${from}; use ${to}`);
+        break;
+      }
+    }
+  }
+}
+
 const envExamplePath = join(ROOT, '.env.example');
 if (existsSync(envExamplePath)) {
   const lines = readFileSync(envExamplePath, 'utf8').split('\n');
@@ -179,12 +211,18 @@ if (existsSync(envExamplePath)) {
     }
   }
   const requiredNames = [
-    'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'META_APP_ID', 'META_APP_SECRET',
+    'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'META_APP_ID', 'META_APP_SECRET',
     'META_GRAPH_API_VERSION', 'META_REDIRECT_URI', 'META_WEBHOOK_VERIFY_TOKEN', 'APP_BASE_URL', 'APP_ENV',
     'ENCRYPTION_KEY', 'RATE_LIMIT_MAX_REQUESTS', 'RATE_LIMIT_WINDOW_SECONDS',
   ];
   for (const name of requiredNames) {
     if (!names.includes(name)) fail(`.env.example is missing ${name}`);
+  }
+  // One spelling for the Supabase keys, everywhere.
+  for (const retired of RETIRED_VARIABLES) {
+    if (names.includes(retired.from)) {
+      fail(`.env.example still declares ${retired.from}; use ${retired.to} instead`);
+    }
   }
   const graphValue = readFileSync(envExamplePath, 'utf8').match(/^META_GRAPH_API_VERSION=(.*)$/m);
   if (!graphValue || !/^\d{1,2}\.\d$/.test(graphValue[1].trim())) {
@@ -272,7 +310,7 @@ if (!/graphVersionLabel/.test(metaSource)) fail('meta.js must build request URLs
 const envDocs = join(ROOT, 'docs/environment-variables.md');
 if (existsSync(envDocs)) {
   const docs = readFileSync(envDocs, 'utf8');
-  for (const name of ['META_GRAPH_API_VERSION', 'ENCRYPTION_KEY', 'META_WEBHOOK_VERIFY_TOKEN', 'SUPABASE_SERVICE_ROLE_KEY']) {
+  for (const name of ['META_GRAPH_API_VERSION', 'ENCRYPTION_KEY', 'META_WEBHOOK_VERIFY_TOKEN', 'SUPABASE_SECRET_KEY', 'SUPABASE_PUBLISHABLE_KEY']) {
     if (!docs.includes(name)) fail(`docs/environment-variables.md must document ${name}`);
   }
   if (!/Vercel/.test(docs)) fail('docs/environment-variables.md must explain where variables go in Vercel');

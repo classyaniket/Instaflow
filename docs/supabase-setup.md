@@ -18,11 +18,13 @@ Supabase provides authentication and PostgreSQL. InstaFlow uses the REST API ove
 | Value | Variable | Exposure |
 | --- | --- | --- |
 | Project URL | `SUPABASE_URL` | public |
-| `anon` / publishable key | `SUPABASE_ANON_KEY` | public (RLS protects the data) |
-| `service_role` / secret key | `SUPABASE_SERVICE_ROLE_KEY` | **server only** |
+| Publishable key (`anon` on older projects) | `SUPABASE_PUBLISHABLE_KEY` | public (RLS protects the data) |
+| Secret key (`service_role` on older projects) | `SUPABASE_SECRET_KEY` | **server only** |
 
-Copy the service-role key only into server-side environment variables. It bypasses
+Copy the secret key only into server-side environment variables. It bypasses
 Row Level Security, which is exactly why it must never reach the browser.
+The publishable key is the only key the browser ever sees (`/api/config`); the
+secret key appears in no API response.
 
 ## 3. Run the SQL — in this order
 
@@ -83,7 +85,7 @@ A negative test from the browser console (signed in) should fail:
 ```js
 // Must return a permission error, never a token
 await fetch(`${SUPABASE_URL}/rest/v1/instagram_accounts?select=access_token_encrypted`, {
-  headers: { apikey: ANON_KEY, Authorization: `Bearer ${SESSION_ACCESS_TOKEN}` },
+  headers: { apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${SESSION_ACCESS_TOKEN}` },
 });
 ```
 
@@ -123,14 +125,15 @@ on conflict (id) do nothing;
 
 ## 7. Security notes
 
-- The service-role key bypasses RLS. It is used only in `api/_lib/supabase.js`, and
-  every query there is scoped by a verified user id or a verified webhook association.
+- `SUPABASE_SECRET_KEY` (the secret / `service_role` key) bypasses RLS. It is used
+  only in `api/_lib/supabase.js`, and every query there is scoped by a verified user
+  id or a verified webhook association.
 - Never add an RLS policy for `webhook_events`; it is intentionally inaccessible.
 - Column-level grants (`grant select (...)` / `revoke all`) are what keep the
   encrypted token out of browser reach — do not replace them with table-wide grants.
 - Enable **Point-in-time recovery** and database backups on paid plans for
   production use.
-- Rotating the service-role key requires updating Vercel and redeploying.
+- Rotating `SUPABASE_SECRET_KEY` requires updating Vercel and redeploying.
 
 ## 8. Local Supabase (optional)
 
@@ -143,7 +146,7 @@ supabase db execute --file database/policies.sql
 supabase db execute --file database/indexes.sql
 ```
 
-Then point `SUPABASE_URL` / keys at the local instance (usually
+Then point `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_SECRET_KEY` at the local instance (usually
 `http://127.0.0.1:54321`). Note that local URLs are not accepted by the config
 validator for `SUPABASE_URL` (it expects a `*.supabase.co`/`*.supabase.in` host);
 use a hosted project for anything beyond pure SQL testing.
