@@ -92,6 +92,9 @@ export const api = {
     ),
   createPrivateReply: (commentId, text) =>
     request('/api/instagram/create-private-reply', { method: 'POST', body: { comment_id: commentId, text } }),
+  subscribeWebhooks: () => request('/api/instagram/subscribe-webhooks', { method: 'POST', body: {} }),
+  getWebhookSubscription: () => request('/api/instagram/subscribe-webhooks'),
+
   sendMessage: (conversationId, text) =>
     request('/api/instagram/send-message', {
       method: 'POST',

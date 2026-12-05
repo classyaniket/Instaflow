@@ -74,9 +74,43 @@ export function extractEvents(payload) {
   return events;
 }
 
+function isUniqueViolation(error) {
+  return (
+    error?.status === 409 ||
+    /duplicate key|23505|already exists/i.test(String(error?.message || ''))
+  );
+}
+
+async function bumpAttempts(eventRowId, attempts) {
+  try {
+    await update('webhook_events', { id: `eq.${eventRowId}` }, { attempts });
+  } catch (error) {
+    console.warn('[webhook] could not bump attempts:', error.message);
+  }
+}
+
+/**
+ * Claims an event for processing.
+ *
+ * Terminal states are duplicates and are skipped. A row stuck in `received`
+ * means an earlier delivery was interrupted (timeout/crash) before finishing, so
+ * it is re-claimed instead of being ignored forever. Sending is still guarded by
+ * the unique automation-log index, so a re-claim can never produce a second reply.
+ */
 async function claimWebhookEvent(event, payload) {
-  const existing = await selectOne('webhook_events', { event_key: `eq.${event.eventKey}`, select: 'id,status' });
-  if (existing) return { claimed: false, row: existing };
+  const existing = await selectOne('webhook_events', {
+    event_key: `eq.${event.eventKey}`,
+    select: 'id,status,attempts',
+  });
+
+  if (existing) {
+    if (existing.status === 'received') {
+      const attempts = Number(existing.attempts || 1) + 1;
+      await bumpAttempts(existing.id, attempts);
+      return { claimed: true, row: existing, reclaimed: true };
+    }
+    return { claimed: false, row: existing };
+  }
 
   try {
     const [row] = await insert('webhook_events', {
@@ -89,8 +123,9 @@ async function claimWebhookEvent(event, payload) {
     });
     return { claimed: true, row };
   } catch (error) {
-    // Unique violation -> another delivery of the same event won the race.
-    if (/duplicate key|23505/i.test(error.message || '')) {
+    // Unique violation -> a concurrent delivery of the same event won the race
+    // and is responsible for processing it.
+    if (isUniqueViolation(error)) {
       return { claimed: false, row: null };
     }
     throw error;
@@ -121,9 +156,19 @@ async function findAccountByIgUserId(igUserId) {
   });
 }
 
-async function recordLog(entry) {
-  const [row] = await insert('automation_logs', entry);
-  return row;
+/**
+ * Claims the "one private reply per comment" slot.
+ * A unique-violation means another delivery already owns (or already sent) the
+ * reply for this comment, so it is reported as a duplicate instead of an error.
+ */
+async function claimLog(entry) {
+  try {
+    const [row] = await insert('automation_logs', entry);
+    return { row, duplicate: false };
+  } catch (error) {
+    if (isUniqueViolation(error)) return { row: null, duplicate: true };
+    throw error;
+  }
 }
 
 /**
@@ -212,7 +257,7 @@ export async function processCommentEvent(event, account, { payload, eventRowId 
     ? `${automation.reply_text}\n\n${automation.resource_url}`
     : automation.reply_text;
 
-  const log = await recordLog({
+  const logClaim = await claimLog({
     automation_id: automation.id,
     user_id: automation.user_id,
     instagram_account_id: account.id,
@@ -223,6 +268,13 @@ export async function processCommentEvent(event, account, { payload, eventRowId 
     matched_keywords: match.matchedKeywords,
     media_id: mediaId,
   });
+
+  if (logClaim.duplicate || !logClaim.row) {
+    await markEvent(eventRowId, 'duplicate', { error: 'private reply already claimed for this comment' });
+    return { status: 'duplicate', reason: 'already_processed' };
+  }
+
+  const log = logClaim.row;
 
   try {
     const result = await sendPrivateReply(
@@ -322,16 +374,27 @@ export async function processMessageEvent(event, account) {
   });
 
   if (!conversation) {
-    const [created] = await insert('conversations', {
-      user_id: account.user_id,
-      instagram_account_id: account.id,
-      participant_igsid: event.peerId,
-      last_message_at: new Date(event.timestamp).toISOString(),
-      last_message_preview: event.text.slice(0, 160) || (event.attachment ? '[attachment]' : ''),
-      unread_count: event.isEcho ? 0 : 1,
-      can_reply: true,
-    });
-    conversation = created;
+    try {
+      const [created] = await insert('conversations', {
+        user_id: account.user_id,
+        instagram_account_id: account.id,
+        participant_igsid: event.peerId,
+        last_message_at: new Date(event.timestamp).toISOString(),
+        last_message_preview: event.text.slice(0, 160) || (event.attachment ? '[attachment]' : ''),
+        unread_count: event.isEcho ? 0 : 1,
+        can_reply: true,
+      });
+      conversation = created;
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      // A concurrent delivery created the conversation first.
+      conversation = await selectOne('conversations', {
+        instagram_account_id: `eq.${account.id}`,
+        participant_igsid: `eq.${event.peerId}`,
+        select: 'id,unread_count,user_id',
+      });
+      if (!conversation) throw error;
+    }
   } else if (!event.isEcho) {
     await update(
       'conversations',
@@ -345,17 +408,23 @@ export async function processMessageEvent(event, account) {
     );
   }
 
-  await insert('messages', {
-    user_id: account.user_id,
-    instagram_account_id: account.id,
-    conversation_id: conversation.id,
-    ig_message_id: event.messageId,
-    direction: event.isEcho ? 'outbound' : 'inbound',
-    sender_igsid: event.senderId,
-    recipient_igsid: event.recipientId,
-    text: event.text.slice(0, 4000),
-    sent_at: new Date(event.timestamp).toISOString(),
-  });
+  try {
+    await insert('messages', {
+      user_id: account.user_id,
+      instagram_account_id: account.id,
+      conversation_id: conversation.id,
+      ig_message_id: event.messageId,
+      direction: event.isEcho ? 'outbound' : 'inbound',
+      sender_igsid: event.senderId,
+      recipient_igsid: event.recipientId,
+      text: event.text.slice(0, 4000),
+      sent_at: new Date(event.timestamp).toISOString(),
+    });
+  } catch (error) {
+    // ig_message_id is unique: another delivery stored this message first.
+    if (isUniqueViolation(error)) return { status: 'duplicate', reason: 'message_exists' };
+    throw error;
+  }
 
   return { status: 'processed' };
 }

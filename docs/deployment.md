@@ -85,6 +85,11 @@ Meta app → Instagram → Webhooks:
 If verification fails, the endpoint returns 403 — compare the token byte-for-byte
 and confirm the deployment is **Live**, not a password-protected preview.
 
+The callback URL must be exactly `https://<production-domain>/api/webhooks/instagram`
+— HTTPS, no trailing slash, no query string. InstaFlow also subscribes each
+account individually right after OAuth (`POST /<IG_ID>/subscribed_apps`); confirm
+**Settings → Webhook delivery: Enabled** before sending a test comment.
+
 ## 6. Post-deploy verification
 
 Run these in order and confirm each result:
@@ -103,6 +108,8 @@ Run these in order and confirm each result:
 | 10 | Inbox | conversations only for real messages; composer disabled outside 24h |
 | 11 | `GET /api/webhooks/instagram` without the right token | 403 |
 | 12 | POST with a bad `X-Hub-Signature-256` | 401 |
+| 12b | Settings → Webhook delivery | badge **Enabled**; `GET /api/instagram/subscribe-webhooks` returns `complete: true` |
+| 12c | Meta dashboard → Webhooks → **Test** (`comments`) | 200 response, row in `webhook_events`, status `ignored` or `sent` (never a 401/500) |
 | 13 | Lighthouse → Installability | installable PWA, icons resolve |
 | 14 | DevTools → Application → Service Workers | active; Cache Storage contains **only** static assets |
 

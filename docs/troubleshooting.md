@@ -75,18 +75,34 @@ do not own requires App Review.
 ### Webhook never fires
 
 1. Meta app must be **Live** (Development mode only delivers to accounts with a role).
-2. Callback URL must be public HTTPS, `/api/webhooks/instagram`.
+2. Callback URL must be exactly `https://<production-domain>/api/webhooks/instagram`
+   (HTTPS, no trailing slash, no query string).
 3. Verify token must equal `META_WEBHOOK_VERIFY_TOKEN`.
-4. Fields `comments` (and `messages`) must be subscribed.
+4. Fields `comments` (and `messages`) must be subscribed **and** the account itself
+   must be subscribed. Open **Settings → Webhook delivery**:
+   - **Pending** means `POST /<IG_ID>/subscribed_apps` failed. The stored reason is
+     shown under the badge; click **Enable webhook delivery** to retry.
+   - **Enabled** but still no events → the app-level webhook or app mode is at fault.
+     `GET /api/instagram/subscribe-webhooks` shows what Meta actually has on file.
 5. `comments` webhooks require **Advanced Access**.
 6. The user's media must be public; private accounts are excluded.
 7. Confirm delivery attempts in the Meta dashboard and rows in `webhook_events`.
 
+### Webhook verified (green check) but `webhook_events` stays empty
+
+This is the classic missing per-account subscription: Meta stores the app-level
+callback, returns `success` for the *Test* button, then delivers nothing for the
+user's account. Connect (or reconnect) Instagram and confirm the Settings badge,
+then use the dashboard **Test** button for the `comments` field. A test delivery
+must produce a `webhook_events` row even when no automation matches
+(status `ignored`).
+
 ### Webhook returns 401 `INVALID_SIGNATURE`
 
 `META_APP_SECRET` is wrong or belongs to a different app. Meta signs the **raw**
-body; the handler verifies either the raw bytes or their JSON re-serialization — a
-mismatch means the secret itself is wrong. Rotate/update the variable and redeploy.
+body; the handler verifies the exact bytes it received (never a re-serialized
+body), so a mismatch means the secret itself is wrong. Update the variable and
+redeploy, then retry from the dashboard **Test** button.
 
 ### The same comment triggered two DMs
 
