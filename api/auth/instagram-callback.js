@@ -8,7 +8,12 @@
 
 import { createHandler, parseCookies, sendError, ApiError, badRequest } from '../_lib/http.js';
 import { verifySignedState, encryptSecret } from '../_lib/crypto.js';
-import { exchangeCodeForToken, exchangeForLongLivedToken, getProfile } from '../_lib/meta.js';
+import {
+  exchangeCodeForToken,
+  exchangeForLongLivedToken,
+  getProfile,
+  enableWebhookSubscriptions,
+} from '../_lib/meta.js';
 import { getEnv } from '../_lib/env.js';
 import { selectOne, insert, update } from '../_lib/supabase.js';
 import { enforceRateLimit } from '../_lib/rate-limit.js';
@@ -104,10 +109,39 @@ export default createHandler({
         connected_at: new Date().toISOString(),
       };
 
+      let accountRow;
       if (existing) {
-        await update('instagram_accounts', { id: `eq.${existing.id}` }, record);
+        [accountRow] = await update('instagram_accounts', { id: `eq.${existing.id}` }, record);
       } else {
-        await insert('instagram_accounts', record);
+        [accountRow] = await insert('instagram_accounts', record);
+      }
+
+      // Meta requires a per-account webhook subscription in addition to the
+      // app-level callback: POST /<ig-id>/subscribed_apps. Without it, comment
+      // events are not delivered for this account. A failure must not break the
+      // connection — it is stored and surfaced with a retry button in Settings.
+      try {
+        await enableWebhookSubscriptions(longLived.accessToken, profile.igUserId);
+        await update(
+          'instagram_accounts',
+          { id: `eq.${accountRow.id}` },
+          { webhook_subscribed: true, webhook_subscribed_at: new Date().toISOString(), webhook_last_error: null }
+        );
+      } catch (webhookError) {
+        const reason = webhookError.userMessage || 'Instagram did not confirm webhook notifications.';
+        console.warn('[oauth] webhook subscription failed:', webhookError.name, webhookError.message);
+        await update(
+          'instagram_accounts',
+          { id: `eq.${accountRow.id}` },
+          { webhook_subscribed: false, webhook_last_error: String(reason).slice(0, 500) }
+        );
+        await createNotification(payload.uid, {
+          type: NOTIFICATION_TYPES.connectionIssue,
+          title: 'Webhook delivery is not enabled yet',
+          body: `${reason} Open Settings and choose “Enable webhook delivery”.`,
+          severity: 'warning',
+          link: '/settings',
+        });
       }
 
       await createNotification(payload.uid, {

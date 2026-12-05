@@ -65,6 +65,9 @@ create table if not exists public.instagram_accounts (
                          check (status in ('connected', 'expired', 'disconnected', 'revoked')),
   last_error             text check (char_length(last_error) <= 500),
   last_refreshed_at      timestamptz,
+  webhook_subscribed     boolean not null default false,
+  webhook_subscribed_at  timestamptz,
+  webhook_last_error     text check (char_length(webhook_last_error) <= 500),
   connected_at           timestamptz not null default now(),
   disconnected_at        timestamptz,
   created_at             timestamptz not null default now(),
@@ -72,8 +75,18 @@ create table if not exists public.instagram_accounts (
   constraint instagram_accounts_ig_user_id_key unique (ig_user_id)
 );
 
+-- Idempotent upgrade for databases created before webhook tracking was added.
+alter table public.instagram_accounts
+  add column if not exists webhook_subscribed boolean not null default false;
+alter table public.instagram_accounts
+  add column if not exists webhook_subscribed_at timestamptz;
+alter table public.instagram_accounts
+  add column if not exists webhook_last_error text;
+
 comment on column public.instagram_accounts.access_token_encrypted is
   'AES-256-GCM envelope "v1.<iv>.<tag>.<ciphertext>" (base64url). Server-only.';
+comment on column public.instagram_accounts.webhook_subscribed is
+  'True once POST /<ig-id>/subscribed_apps confirmed comment/message delivery for this account.';
 
 -- A user can only have one live connection at a time.
 create unique index if not exists instagram_accounts_one_connected_per_user

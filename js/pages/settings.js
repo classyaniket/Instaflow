@@ -193,6 +193,40 @@ export default async function renderSettings({ root }) {
           </div>
           <div class="settings-row">
             <div class="settings-row-main">
+              <div class="settings-row-title">Webhook delivery</div>
+              <div class="settings-row-sub">${
+                connection?.connected
+                  ? connection.account?.webhookSubscribed
+                    ? `Enabled for comment and message events${
+                        connection.account.webhookSubscribedAt
+                          ? ` since ${esc(formatDate(connection.account.webhookSubscribedAt))}`
+                          : ''
+                      }.`
+                    : `Not enabled yet${
+                        connection.account?.webhookLastError ? `: ${esc(connection.account.webhookLastError)}` : ''
+                      }. Instagram will not deliver comment events until this succeeds.`
+                  : 'Connect Instagram first.'
+              }</div>
+            </div>
+            <div class="settings-row-control">
+              ${
+                connection?.connected
+                  ? connection.account?.webhookSubscribed
+                    ? '<span class="badge badge-success badge-dot">Enabled</span>'
+                    : '<span class="badge badge-warning">Pending</span>'
+                  : ''
+              }
+              ${
+                connection?.connected
+                  ? `<button class="btn btn-secondary btn-sm" type="button" data-subscribe-webhooks>
+                      ${connection.account?.webhookSubscribed ? 'Check subscription' : 'Enable webhook delivery'}
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main">
               <div class="settings-row-title">Permissions</div>
               <div class="settings-row-sub">${
                 connection?.connected
@@ -384,6 +418,53 @@ export default async function renderSettings({ root }) {
       }
       toastSuccess(`Theme set to ${mode}.`);
     });
+  });
+
+  root.querySelector('[data-subscribe-webhooks]')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const alreadySubscribed = Boolean(connection?.account?.webhookSubscribed);
+    setButtonLoading(button, true);
+
+    try {
+      if (alreadySubscribed) {
+        // Read-only diagnostic: show what Meta actually has on file.
+        const state = await api.getWebhookSubscription();
+        toastSuccess(
+          state.complete
+            ? `Meta confirms: ${state.fields.join(', ')}.`
+            : `Meta has: ${state.fields.join(', ') || 'nothing'}. Choose “Enable webhook delivery” to fix it.`
+        );
+        setButtonLoading(button, false);
+        return;
+      }
+
+      const result = await api.subscribeWebhooks();
+      toastSuccess(result.message || 'Webhook delivery enabled.');
+
+      // Update the row in place so the user keeps their scroll position.
+      const row = button.closest('.settings-row');
+      const subtitle = row?.querySelector('.settings-row-sub');
+      const control = row?.querySelector('.settings-row-control');
+      if (subtitle) {
+        subtitle.textContent = `Enabled for comment and message events${
+          result.fields?.length ? ` (${result.fields.join(', ')})` : ''
+        }.`;
+      }
+      if (control) {
+        control.querySelector('.badge')?.remove();
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-success badge-dot';
+        badge.textContent = 'Enabled';
+        control.prepend(badge);
+      }
+      button.textContent = 'Check subscription';
+
+      await refreshConnection().catch(() => null);
+    } catch (error) {
+      toastError(error.message);
+    } finally {
+      setButtonLoading(button, false);
+    }
   });
 
   async function refreshConnection() {

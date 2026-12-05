@@ -70,6 +70,8 @@ grant select (
   status,
   last_error,
   last_refreshed_at,
+  webhook_subscribed,
+  webhook_subscribed_at,
   connected_at,
   disconnected_at,
   created_at,

@@ -113,6 +113,29 @@ Security properties of the flow:
    replies for live comments stop when the broadcast ends.
 7. Make sure the app is **Live**; Development mode only delivers to accounts with a role.
 
+### Per-account subscription (required, done automatically)
+
+The app-level callback above only *authorizes* the endpoint. Meta additionally
+requires a subscription for **each Instagram account**, otherwise it accepts the
+webhook configuration and silently delivers nothing for that account.
+
+InstaFlow performs this call immediately after an account is connected
+(`api/auth/instagram-callback.js`) and stores the result in
+`instagram_accounts.webhook_subscribed`:
+
+```bash
+curl -X POST \
+  "https://graph.instagram.com/v27.0/<IG_USER_ID>/subscribed_apps?subscribed_fields=comments,messages&access_token=<access-token>"
+# => {"success": true}
+```
+
+- If Instagram rejects it, the connection is still saved, the reason is stored in
+  `webhook_last_error`, and Settings shows **Webhook delivery: Pending** with an
+  **Enable webhook delivery** button (`POST /api/instagram/subscribe-webhooks`).
+- To audit what Meta has on file: `GET /api/instagram/subscribe-webhooks`
+  (returns `subscribed`, `fields`, `complete`).
+- After a `META_GRAPH_API_VERSION` change, use the same button to re-subscribe.
+
 How delivery is protected and deduplicated:
 
 - Every POST must carry `X-Hub-Signature-256` = `sha256=` + HMAC-SHA256 of the raw

@@ -341,3 +341,63 @@ export async function getConversationMessages(accessToken, conversationId, { lim
     hasMore: Boolean(payload.paging?.next),
   };
 }
+
+/* --------------------------- Webhook subscriptions ----------------------- */
+
+/**
+ * Fields this app needs from Instagram webhooks.
+ * `comments` drives automations; `messages` populates the inbox.
+ */
+export const WEBHOOK_FIELDS = Object.freeze(['comments', 'messages']);
+
+/**
+ * Enables webhook notifications for one connected Instagram professional account.
+ *
+ * Meta's "Set up Instagram Webhooks" guide requires this per-account
+ * subscription in addition to the app-level callback + field configuration:
+ *
+ *   POST https://graph.instagram.com/v27.0/<IG_ID>/subscribed_apps
+ *        ?subscribed_fields=comments,messages&access_token=<user token>
+ *
+ * Returns the fields Meta confirmed. Throws MetaApiError when Meta declines.
+ */
+export async function enableWebhookSubscriptions(accessToken, igUserId, fields = WEBHOOK_FIELDS) {
+  const cleanId = String(igUserId || '').trim();
+  if (!cleanId) {
+    throw new MetaApiError('Cannot subscribe webhooks without an Instagram account id.', {
+      status: 400,
+      userMessage: 'The Instagram account id is missing.',
+    });
+  }
+
+  const payload = await graphPost(`${encodeURIComponent(cleanId)}/subscribed_apps`, {
+    accessToken,
+    body: { subscribed_fields: fields.join(',') },
+  });
+
+  if (payload.success !== true) {
+    throw new MetaApiError('Instagram did not confirm the webhook subscription.', {
+      status: 502,
+      userMessage: 'Instagram did not confirm webhook notifications for this account.',
+    });
+  }
+
+  return { subscribed: true, fields };
+}
+
+/** Reads the account's current webhook subscription (for diagnostics/settings). */
+export async function getWebhookSubscriptions(accessToken, igUserId) {
+  const payload = await graphGet(`${encodeURIComponent(igUserId)}/subscribed_apps`, { accessToken });
+  const entries = Array.isArray(payload.data) ? payload.data : [];
+  const fields = new Set();
+  for (const entry of entries) {
+    const values = Array.isArray(entry?.subscribed_fields)
+      ? entry.subscribed_fields
+      : String(entry?.subscribed_fields || '').split(',');
+    for (const value of values) {
+      const field = String(value || '').trim();
+      if (field) fields.add(field);
+    }
+  }
+  return { subscribed: entries.length > 0, fields: [...fields] };
+}

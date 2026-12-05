@@ -28,7 +28,7 @@ npm install          # installs nothing (no dependencies) but validates the mani
 ## 2. Run the tests
 
 ```bash
-npm test             # 47 unit tests (matching, validation, crypto, env, webhook, auth)
+npm test             # 77 tests (matching, validation, crypto, env, webhook endpoint + subscription, auth)
 npm run check        # static verification: required files, imports, secrets, env hygiene
 ```
 

@@ -46,7 +46,7 @@ after an update is safe.
 | Table | Purpose | Browser access |
 | --- | --- | --- |
 | `profiles` | name, theme, notification/automation preferences | read + update own |
-| `instagram_accounts` | connection + **encrypted** token | read own safe columns only |
+| `instagram_accounts` | connection, **encrypted** token, webhook-subscription state | read own safe columns only |
 | `automations` | keyword → private reply rules | read own |
 | `automation_logs` | execution history | read own |
 | `conversations` | conversation list from webhooks | read own, update unread count |

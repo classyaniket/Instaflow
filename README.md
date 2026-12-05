@@ -88,7 +88,8 @@ InstaFlow is an independent product, not affiliated with Meta or Instagram.
 │   ├── config.js               public runtime configuration
 │   ├── auth/                   instagram-connect, instagram-callback, disconnect
 │   ├── instagram/              get-account, get-media, get-comments,
-│   │                           create-private-reply, send-message
+│   │                           create-private-reply, send-message,
+│   │                           subscribe-webhooks (per-account subscription)
 │   ├── webhooks/instagram.js   Meta verification + signed delivery
 │   ├── automations/            create, update, delete, toggle, list
 │   ├── analytics/overview.js
@@ -99,7 +100,8 @@ InstaFlow is an independent product, not affiliated with Meta or Instagram.
 ├── docs/                       installation, environment-variables, instagram-setup,
 │                               supabase-setup, deployment, troubleshooting
 ├── scripts/                    verify-project.js, generate-icons.py
-└── tests/                      keyword, validation, crypto, env, webhook, auth suites
+└── tests/                      keyword, validation, crypto, env, webhook endpoint,
+                                webhook subscription, auth suites
 ```
 
 Everything listed in the original specification is present (82 required files),
@@ -127,7 +129,7 @@ npm install          # no dependencies; validates package.json
 cp .env.example .env # then fill in values
 npm run dev          # http://localhost:3000 (static + /api via scripts/dev-server.js)
 npm run dev:vercel   # optional: vercel dev, if you have the CLI and a linked project
-npm test             # 47 tests
+npm test             # 78 tests
 npm run check        # static verification
 ```
 
@@ -184,6 +186,8 @@ empty placeholder.
 - Meta app with the **Instagram** product using **Instagram Login**.
 - OAuth redirect URI `https://<deployment>/api/auth/instagram-callback`.
 - Webhook URL `https://<deployment>/api/webhooks/instagram`, fields `comments` + `messages`.
+- Per-account subscription happens automatically on connect; the status is shown in
+  Settings (**Webhook delivery**) and stored in `instagram_accounts.webhook_subscribed`.
 - Access levels: Standard Access for your own accounts; **Advanced Access + App
   Review + business verification** to serve other people's accounts. `comments`
   webhooks require Advanced Access.
@@ -245,7 +249,7 @@ Merge after review; every push to `main` triggers a Vercel production deployment
 ## Testing
 
 ```bash
-npm test        # 47 unit tests: keyword matching, validation, crypto, env, webhook, auth
+npm test        # 78 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth
 npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan
 ```
 

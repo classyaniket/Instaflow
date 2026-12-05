@@ -123,6 +123,12 @@ exist **once** and are consumed from a single module (`api/_lib/env.js`).
 - **Format:** at least 16 characters; 64 hex characters recommended. Comparison is constant-time.
 - **Visibility:** secret (it is not an API secret, but treat it as one).
 - **Required:** yes — webhook verification fails with 403 without it.
+- **Where it is used:** the `GET` handshake at
+  `https://<production-domain>/api/webhooks/instagram` only. Meta compares the
+  echoed `hub.challenge`; the token itself is never returned or logged.
+- **Not sufficient on its own:** after OAuth, InstaFlow also subscribes the account
+  (`POST /v27.0/<IG_ID>/subscribed_apps` with the Instagram token) and records the
+  outcome in `instagram_accounts.webhook_subscribed`. Settings shows this state.
 
 ## 9. `APP_BASE_URL`
 
@@ -228,7 +234,9 @@ Repeat for each variable, or import a `.env` file once with
 8. **Deploy to Vercel** (so the URL exists), then set `META_REDIRECT_URI` to
    `https://<deployment>/api/auth/instagram-callback` and redeploy.
 9. **Register** that redirect URI in the Meta App Dashboard and add the webhook
-   callback `https://<deployment>/api/webhooks/instagram` with the verify token.
+   callback `https://<deployment>/api/webhooks/instagram` with the verify token
+   and the `comments` + `messages` fields. Per-account subscription happens
+   automatically on connect; check **Settings → Webhook delivery**.
 10. **Test**: sign in → connect Instagram → create and activate an automation →
     comment the keyword from another account → confirm the result in
     Home/Activity.
