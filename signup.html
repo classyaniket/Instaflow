@@ -134,11 +134,13 @@
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       alertBox.hidden = true;
-      const email = form.email.value.trim();
+      const emailInput = form.querySelector('#email');
+      emailInput.value = emailInput.value.trim();
+      const email = emailInput.value;
       const name = form.fullName.value.trim();
       const pass = password.value;
 
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) return showAlert('Enter a valid email address.');
+      if (!emailInput.validity.valid) return showAlert('Enter a valid email address.');
       if (pass.length < 8) return showAlert('Password must be at least 8 characters.');
       if (!form.querySelector('#accept-terms').checked) return showAlert('Please accept the terms to continue.');
 
