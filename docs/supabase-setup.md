@@ -18,11 +18,14 @@ Supabase provides authentication and PostgreSQL. InstaFlow uses the REST API ove
 | Value | Variable | Exposure |
 | --- | --- | --- |
 | Project URL | `SUPABASE_URL` | public |
-| `anon` / publishable key | `SUPABASE_ANON_KEY` | public (RLS protects the data) |
-| `service_role` / secret key | `SUPABASE_SERVICE_ROLE_KEY` | **server only** |
+| publishable key (`sb_publishable_…`, or the legacy `anon` JWT) | `SUPABASE_PUBLISHABLE_KEY` | public (RLS protects the data) |
+| secret key (`sb_secret_…`, or the legacy `service_role` JWT) | `SUPABASE_SECRET_KEY` | **server only** |
 
-Copy the service-role key only into server-side environment variables. It bypasses
+Copy the secret key only into server-side environment variables. It bypasses
 Row Level Security, which is exactly why it must never reach the browser.
+
+> The variables were renamed from `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY`
+> to match the dashboard. The old names are no longer read.
 
 ## 3. Run the SQL — in this order
 
@@ -123,14 +126,18 @@ on conflict (id) do nothing;
 
 ## 7. Security notes
 
-- The service-role key bypasses RLS. It is used only in `api/_lib/supabase.js`, and
-  every query there is scoped by a verified user id or a verified webhook association.
+- The secret key (`SUPABASE_SECRET_KEY`) bypasses RLS. It is used only in
+  `api/_lib/supabase.js`, and every query there is scoped by a verified user id
+  or a verified webhook association.
 - Never add an RLS policy for `webhook_events`; it is intentionally inaccessible.
 - Column-level grants (`grant select (...)` / `revoke all`) are what keep the
   encrypted token out of browser reach — do not replace them with table-wide grants.
 - Enable **Point-in-time recovery** and database backups on paid plans for
   production use.
-- Rotating the service-role key requires updating Vercel and redeploying.
+- Rotating the secret key requires updating Vercel and redeploying.
+- A secret key placed in `SUPABASE_PUBLISHABLE_KEY` (or a publishable key in
+  `SUPABASE_SECRET_KEY`) is refused at startup, so a swap can never hand the
+  secret to the browser.
 
 ## 8. Local Supabase (optional)
 

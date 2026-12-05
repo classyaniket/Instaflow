@@ -6,10 +6,29 @@ exist **once** and are consumed from a single module (`api/_lib/env.js`).
 
 - Secrets are **server-side only**. They are read inside Vercel Functions and are
   never bundled into browser JavaScript.
-- The browser receives only `SUPABASE_URL` and `SUPABASE_ANON_KEY` (plus the
+- The browser receives only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (plus the
   public Graph API version string) at runtime from `/api/config`.
 - `.env.example` contains placeholder values only and is safe to commit. `.env`
   is git-ignored and must never be committed.
+
+> **Renamed Supabase variables (December 2026).** The two Supabase key variables
+> were renamed to match the names Supabase now shows in its dashboard:
+>
+> | Old name (no longer read) | New name (required) |
+> | --- | --- |
+> | `SUPABASE_ANON_KEY` | `SUPABASE_PUBLISHABLE_KEY` |
+> | `SUPABASE_SERVICE_ROLE_KEY` | `SUPABASE_SECRET_KEY` |
+>
+> The code matches names case-sensitively and has **no aliases**: an old name is
+> simply reported as missing on the setup screen. Rename the variables in Vercel
+> (or add the new names) and redeploy. Both key formats are accepted in either
+> slot — the current `sb_publishable_…` / `sb_secret_…` keys and the legacy JWT
+> keys whose payload carries `role: anon` / `role: service_role`.
+>
+> (This is about environment variables only. `/api/config` still returns a
+> deprecated `supabaseAnonKey` field with the same public value as
+> `supabasePublishableKey`, so browsers holding JavaScript from the previous
+> deployment keep working until they reload.)
 
 > Reference version pin: **Graph API v27.0** (released 4 November 2026), the
 > latest version at the time of writing. Meta publishes a new version roughly
@@ -24,8 +43,8 @@ exist **once** and are consumed from a single module (`api/_lib/env.js`).
 | Variable | Required | Secret? | Format | Vercel environment |
 | --- | --- | --- | --- | --- |
 | `SUPABASE_URL` | yes | no (public) | `https://<ref>.supabase.co` | All |
-| `SUPABASE_ANON_KEY` | yes | no (public, RLS-protected) | JWT or `sb_publishable_…` | All |
-| `SUPABASE_SERVICE_ROLE_KEY` | yes | **yes** | JWT or `sb_secret_…` | All |
+| `SUPABASE_PUBLISHABLE_KEY` | yes | no (public, RLS-protected) | `sb_publishable_…` or legacy `anon` JWT | All |
+| `SUPABASE_SECRET_KEY` | yes | **yes** | `sb_secret_…` or legacy `service_role` JWT | All |
 | `META_APP_ID` | yes | no (public) | numeric string | All |
 | `META_APP_SECRET` | yes | **yes** | 32-char hex string | All |
 | `META_GRAPH_API_VERSION` | yes | no | `MAJOR.MINOR`, e.g. `27.0` | All |
@@ -47,20 +66,24 @@ exist **once** and are consumed from a single module (`api/_lib/env.js`).
 - **Visibility:** public — it appears in browser requests.
 - **Required:** yes. The app returns a `SETUP_REQUIRED` error and shows a setup screen when it is missing.
 
-## 2. `SUPABASE_ANON_KEY`
+## 2. `SUPABASE_PUBLISHABLE_KEY`
 
 - **Purpose:** browser-safe key used by the client for `auth/v1` and RLS-protected `rest/v1` reads.
-- **Where to get it:** Supabase Dashboard → **Project Settings → API Keys** → `anon` / publishable key.
+- **Where to get it:** Supabase Dashboard → **Project Settings → API Keys** → publishable key (`sb_publishable_…`), or the legacy `anon` JWT.
 - **Visibility:** public by design — Row Level Security (see `database/policies.sql`) is what protects data.
 - **Required:** yes.
+- **Guard:** a *secret* key in this slot is refused (`SETUP_REQUIRED`), because
+  `/api/config` would otherwise send it to every browser.
 
-## 3. `SUPABASE_SERVICE_ROLE_KEY`
+## 3. `SUPABASE_SECRET_KEY`
 
 - **Purpose:** server-only key used by serverless functions for privileged work: storing encrypted tokens, webhook processing, automation writes.
-- **Where to get it:** Supabase Dashboard → **Project Settings → API Keys** → `service_role` / secret key (reveal it).
+- **Where to get it:** Supabase Dashboard → **Project Settings → API Keys** → secret key (`sb_secret_…`), or the legacy `service_role` JWT (reveal it).
 - **Visibility:** **secret**. Never expose it to the browser, never prefix it with `NEXT_PUBLIC_`/`VITE_`, never commit it.
-- **Format:** a long JWT or a key beginning `sb_secret_`.
+- **Format:** a key beginning `sb_secret_`, or the legacy `service_role` JWT.
 - **Required:** yes.
+- **Guard:** a *publishable* key in this slot is refused as well, so privileged
+  queries can never silently run with reduced rights.
 
 > Rotating this key immediately invalidates existing serverless deployments until
 > you update the variable and redeploy.
@@ -129,6 +152,25 @@ exist **once** and are consumed from a single module (`api/_lib/env.js`).
 - **Not sufficient on its own:** after OAuth, InstaFlow also subscribes the account
   (`POST /v27.0/<IG_ID>/subscribed_apps` with the Instagram token) and records the
   outcome in `instagram_accounts.webhook_subscribed`. Settings shows this state.
+
+### Which Meta variables are mandatory
+
+Four of the five are hard requirements: while any of them is missing the API
+refuses to work (`503 SETUP_REQUIRED`) and the browser shows the setup screen
+instead of the app. The fifth has a default, but pin it anyway.
+
+| Variable | Needed for | Can it be skipped? |
+| --- | --- | --- |
+| `META_APP_ID` | Instagram OAuth authorization URL | No |
+| `META_APP_SECRET` | OAuth code exchange **and** `X-Hub-Signature-256` verification of every webhook delivery | No |
+| `META_REDIRECT_URI` | OAuth callback; must match the Meta dashboard byte-for-byte | No — it also needs the deployment URL to exist first |
+| `META_WEBHOOK_VERIFY_TOKEN` | Meta's `GET` webhook handshake | No — the handshake fails with 403 without it |
+| `META_GRAPH_API_VERSION` | Version of every Graph API request | Technically yes: it defaults to `27.0`. Pin it anyway; a malformed value or one below `21.0` is rejected |
+
+There is no "partial" mode. Until all of them are set, the deployment is in a
+setup state: `/api/config` returns `configured: false` with the missing names,
+every other endpoint answers `503 SETUP_REQUIRED`, and no Instagram or database
+call is made.
 
 ## 9. `APP_BASE_URL`
 
@@ -221,7 +263,7 @@ Repeat for each variable, or import a `.env` file once with
 
 ## Setup order (follow it exactly)
 
-1. **Supabase project** → copy `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+1. **Supabase project** → copy `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`.
 2. **Run the SQL** in `database/` in order: `schema.sql`, `policies.sql`, `indexes.sql`
    (optionally `seed.sql` in development only).
 3. **Meta app** → add the *Instagram* product with **Instagram Login**, copy

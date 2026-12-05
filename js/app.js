@@ -4,7 +4,7 @@
  * Responsibilities: load runtime config, verify configuration completeness,
  * restore the session, render the app shell, register routes and start the
  * router. Nothing here touches secrets: the browser only receives the Supabase
- * anon key and public configuration.
+ * publishable key and public configuration.
  */
 
 import { loadConfig, isConfigured, APP_VERSION, graphApiVersionLabel } from './config.js';
@@ -75,7 +75,7 @@ async function handleLogout() {
   window.location.replace('/login.html');
 }
 
-function renderSetupScreen(missing = []) {
+function renderSetupScreen(missing = [], invalid = []) {
   const boot = document.getElementById('boot');
   if (boot) boot.remove();
   const shell = document.getElementById('app-shell');
@@ -98,9 +98,18 @@ function renderSetupScreen(missing = []) {
             </div>`
           : ''
       }
+      ${
+        invalid.length
+          ? `<div class="alert alert-danger" style="margin-bottom:var(--space-4)">
+              <div><div class="alert-title">Invalid variables</div>
+              <div class="text-mono">${esc(invalid.join(', '))}</div>
+              <div class="text-sm">Check the value of each one. A Supabase secret key placed in <code>SUPABASE_PUBLISHABLE_KEY</code> is refused on purpose, because that value is sent to the browser.</div></div>
+            </div>`
+          : ''
+      }
       <div class="stack">
         <p class="text-sm">Set the variables in <strong>Vercel → Project → Settings → Environment Variables</strong>, then redeploy. The required list and setup order are documented in <code>docs/environment-variables.md</code>.</p>
-        <p class="text-sm">Minimum set: <code>SUPABASE_URL</code>, <code>SUPABASE_ANON_KEY</code>, <code>SUPABASE_SERVICE_ROLE_KEY</code>, <code>META_APP_ID</code>, <code>META_APP_SECRET</code>, <code>META_REDIRECT_URI</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code>, <code>ENCRYPTION_KEY</code>.</p>
+        <p class="text-sm">Minimum set: <code>SUPABASE_URL</code>, <code>SUPABASE_PUBLISHABLE_KEY</code>, <code>SUPABASE_SECRET_KEY</code>, <code>META_APP_ID</code>, <code>META_APP_SECRET</code>, <code>META_REDIRECT_URI</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code>, <code>ENCRYPTION_KEY</code>.</p>
       </div>
       <div class="auth-meta">InstaFlow ${APP_VERSION}</div>
     </div>
@@ -205,7 +214,7 @@ async function boot() {
     initTheme(getProfile()?.theme);
 
     if (!config.configured || !isConfigured()) {
-      renderSetupScreen(config.setupMissing || []);
+      renderSetupScreen(config.setupMissing || [], config.setupInvalid || []);
       return;
     }
 

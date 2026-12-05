@@ -29,6 +29,38 @@ function read(name) {
 }
 
 /**
+ * Role claim of a legacy Supabase JWT key. The signature is NOT verified; this
+ * only classifies a key so a swapped pair can be refused before it is used.
+ */
+function jwtRole(value) {
+  const parts = String(value).split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload?.role === 'string' ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a Supabase key is: 'publishable' (browser-safe), 'secret' (server only),
+ * or null when the format is unknown.
+ *
+ * Current keys are opaque strings (`sb_publishable_…` / `sb_secret_…`). Legacy
+ * JWT keys carry a `role` claim (`anon` / `service_role`) and are still valid.
+ */
+function supabaseKeyKind(value) {
+  if (!value) return null;
+  if (value.startsWith('sb_publishable_')) return 'publishable';
+  if (value.startsWith('sb_secret_')) return 'secret';
+  const role = jwtRole(value);
+  if (role === 'anon') return 'publishable';
+  if (role === 'service_role') return 'secret';
+  return null;
+}
+
+/**
  * Normalizes META_GRAPH_API_VERSION into the "27.0" form.
  * Accepts "27.0" or "v27.0" (case-insensitive) and rejects anything that is not
  * a real, currently supported Graph API version.
@@ -104,8 +136,8 @@ export function getEnv() {
   const errors = [];
 
   const supabaseUrl = read('SUPABASE_URL').replace(/\/+$/, '');
-  const supabaseAnonKey = read('SUPABASE_ANON_KEY');
-  const serviceRoleKey = read('SUPABASE_SERVICE_ROLE_KEY');
+  const publishableKey = read('SUPABASE_PUBLISHABLE_KEY');
+  const secretKey = read('SUPABASE_SECRET_KEY');
   const metaAppId = read('META_APP_ID');
   const metaAppSecret = read('META_APP_SECRET');
   const redirectUri = read('META_REDIRECT_URI');
@@ -114,8 +146,8 @@ export function getEnv() {
 
   for (const [name, value] of Object.entries({
     SUPABASE_URL: supabaseUrl,
-    SUPABASE_ANON_KEY: supabaseAnonKey,
-    SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
+    SUPABASE_PUBLISHABLE_KEY: publishableKey,
+    SUPABASE_SECRET_KEY: secretKey,
     META_APP_ID: metaAppId,
     META_APP_SECRET: metaAppSecret,
     META_REDIRECT_URI: redirectUri,
@@ -129,9 +161,15 @@ export function getEnv() {
     invalid.push('SUPABASE_URL');
     errors.push('SUPABASE_URL must be the https://<project-ref>.supabase.co URL.');
   }
-  if (serviceRoleKey && serviceRoleKey.startsWith('sb_publishable_')) {
-    invalid.push('SUPABASE_SERVICE_ROLE_KEY');
-    errors.push('SUPABASE_SERVICE_ROLE_KEY looks like a publishable key. Use the secret/service_role key.');
+  // A swapped pair must never reach production: the publishable key is handed
+  // to every browser by /api/config, so a secret key in that slot would leak it.
+  if (secretKey && supabaseKeyKind(secretKey) === 'publishable') {
+    invalid.push('SUPABASE_SECRET_KEY');
+    errors.push('SUPABASE_SECRET_KEY looks like a publishable key. Use the secret key (sb_secret_… or the service_role JWT).');
+  }
+  if (publishableKey && supabaseKeyKind(publishableKey) === 'secret') {
+    invalid.push('SUPABASE_PUBLISHABLE_KEY');
+    errors.push('SUPABASE_PUBLISHABLE_KEY looks like the secret key. It is sent to the browser — use the publishable key (sb_publishable_… or the anon JWT).');
   }
   if (redirectUri) {
     try {
@@ -179,8 +217,8 @@ export function getEnv() {
     appEnv: read('APP_ENV') || read('NODE_ENV') || 'development',
     baseUrl: baseUrl(),
     supabaseUrl,
-    supabaseAnonKey,
-    supabaseServiceRoleKey: serviceRoleKey,
+    supabasePublishableKey: publishableKey,
+    supabaseSecretKey: secretKey,
     meta: Object.freeze({
       appId: metaAppId,
       appSecret: metaAppSecret,
@@ -218,8 +256,8 @@ function clampInt(raw, fallback, min, max) {
 export function getConfigStatus() {
   const names = [
     'SUPABASE_URL',
-    'SUPABASE_ANON_KEY',
-    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_PUBLISHABLE_KEY',
+    'SUPABASE_SECRET_KEY',
     'META_APP_ID',
     'META_APP_SECRET',
     'META_REDIRECT_URI',
@@ -227,6 +265,15 @@ export function getConfigStatus() {
     'ENCRYPTION_KEY',
   ];
   const missing = names.filter((name) => !read(name));
+  const invalid = [];
+
+  // Same swapped-pair guard as getEnv(), so /api/config reports it instead of
+  // handing the secret key to the browser.
+  const publishableKey = read('SUPABASE_PUBLISHABLE_KEY');
+  const secretKey = read('SUPABASE_SECRET_KEY');
+  if (publishableKey && supabaseKeyKind(publishableKey) === 'secret') invalid.push('SUPABASE_PUBLISHABLE_KEY');
+  if (secretKey && supabaseKeyKind(secretKey) === 'publishable') invalid.push('SUPABASE_SECRET_KEY');
+
   let graphVersion;
   let graphVersionValid = true;
   try {
@@ -235,10 +282,12 @@ export function getConfigStatus() {
     graphVersionValid = false;
     graphVersion = normalizeGraphVersion('');
   }
+  if (!graphVersionValid) invalid.push('META_GRAPH_API_VERSION');
+
   return {
-    configured: missing.length === 0 && graphVersionValid,
+    configured: missing.length === 0 && invalid.length === 0,
     missing,
-    invalid: graphVersionValid ? [] : ['META_GRAPH_API_VERSION'],
+    invalid,
     graphApiVersion: graphVersion,
     graphApiVersionLabel: `v${graphVersion}`,
   };
