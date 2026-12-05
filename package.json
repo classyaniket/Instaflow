@@ -12,6 +12,7 @@
     "start": "node scripts/dev-server.js",
     "test": "node --test tests/*.test.js",
     "check": "node scripts/verify-project.js",
+    "functions": "node scripts/count-functions.js",
     "keygen": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\"",
     "dev:vercel": "vercel dev"
   },

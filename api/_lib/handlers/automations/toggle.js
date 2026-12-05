@@ -1,11 +1,16 @@
-/** POST /api/automations/toggle — activates or pauses an automation. */
+/**
+ * POST /api/automations/toggle — activates or pauses an automation.
+ *
+ * Dispatched by api/automations/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
+ */
 
-import { createHandler, sendOk, badRequest, notFound, forbidden } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { readJsonBody } from '../_lib/http.js';
-import { assertActivatable, isUuid } from '../_lib/validation.js';
-import { selectOne, update } from '../_lib/supabase.js';
+import { createHandler, sendOk, badRequest, notFound, forbidden } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { readJsonBody } from '../../http.js';
+import { assertActivatable, isUuid } from '../../validation.js';
+import { selectOne, update } from '../../supabase.js';
 
 export default createHandler({
   methods: ['POST'],

@@ -2,13 +2,16 @@
  * GET /api/instagram/get-comments?media_id=<id>&limit=50&after=<cursor>
  * Reads comments through the official comments edge and joins this app's
  * private-reply log so the UI can show real handling status.
+ *
+ * Dispatched by api/instagram/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { getComments } from '../_lib/meta.js';
-import { select } from '../_lib/supabase.js';
+import { createHandler, sendOk, badRequest } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { getComments } from '../../meta.js';
+import { select } from '../../supabase.js';
 
 export default createHandler({
   methods: ['GET'],

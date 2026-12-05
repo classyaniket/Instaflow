@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { auditFunctions } from './lib/vercel-functions.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const problems = [];
@@ -68,21 +69,29 @@ const JS_FILES = [
 ];
 
 const API_FILES = [
-  'api/auth/instagram-connect.js',
-  'api/auth/instagram-callback.js',
-  'api/auth/disconnect.js',
-  'api/instagram/get-account.js',
-  'api/instagram/get-media.js',
-  'api/instagram/get-comments.js',
-  'api/instagram/create-private-reply.js',
-  'api/instagram/send-message.js',
-  'api/webhooks/instagram.js',
-  'api/automations/create.js',
-  'api/automations/update.js',
-  'api/automations/delete.js',
-  'api/automations/toggle.js',
-  'api/automations/list.js',
+  // Deployed Serverless Functions (one each).
+  'api/config.js',
+  'api/auth/[action].js',
+  'api/automations/[action].js',
+  'api/instagram/[action].js',
   'api/analytics/overview.js',
+  'api/webhooks/instagram.js',
+  // Shared server modules (not deployed as functions).
+  'api/_lib/router.js',
+  'api/_lib/handlers/auth/instagram-connect.js',
+  'api/_lib/handlers/auth/instagram-callback.js',
+  'api/_lib/handlers/auth/disconnect.js',
+  'api/_lib/handlers/instagram/get-account.js',
+  'api/_lib/handlers/instagram/get-media.js',
+  'api/_lib/handlers/instagram/get-comments.js',
+  'api/_lib/handlers/instagram/create-private-reply.js',
+  'api/_lib/handlers/instagram/send-message.js',
+  'api/_lib/handlers/instagram/subscribe-webhooks.js',
+  'api/_lib/handlers/automations/create.js',
+  'api/_lib/handlers/automations/update.js',
+  'api/_lib/handlers/automations/delete.js',
+  'api/_lib/handlers/automations/toggle.js',
+  'api/_lib/handlers/automations/list.js',
 ];
 
 const SQL_FILES = ['database/schema.sql', 'database/policies.sql', 'database/indexes.sql', 'database/seed.sql'];
@@ -237,6 +246,19 @@ for (const path of ['/home', '/reels', '/automations', '/inbox', '/analytics', '
   }
 }
 
+/* ------------------- 8b. Vercel Hobby function budget ------------------- */
+
+const audit = auditFunctions(ROOT);
+if (!audit.withinLimit) {
+  fail(`${audit.count} Serverless Functions in api/ exceeds the Vercel Hobby limit of ${audit.limit}`);
+}
+for (const conflict of audit.conflicts) fail(`Vercel route conflict: ${conflict}`);
+for (const file of audit.uncovered) fail(`${file} is not matched by any vercel.json "functions" pattern`);
+for (const path of audit.unroutable) fail(`The browser calls ${path}, which no deployed function serves`);
+if (audit.other.length) {
+  for (const file of audit.other) fail(`Unexpected non-function file in api/: ${file}`);
+}
+
 /* ---------------------- 9. Graph API version pinning -------------------- */
 
 const envSource = readFileSync(join(ROOT, 'api/_lib/env.js'), 'utf8');
@@ -267,6 +289,7 @@ console.log('InstaFlow project verification\n');
 console.log(`Required files present : ${found}/${totalRequired}`);
 console.log(`JavaScript files parsed: ${jsFiles.length}`);
 console.log(`Required files missing : ${missingCount}`);
+console.log(`Vercel functions       : ${audit.count}/${audit.limit} (Hobby plan limit)`);
 
 if (notes.length) {
   console.log('\nNotes:');

@@ -3,13 +3,16 @@
  * Removes the stored (encrypted) Instagram token and stops automations for that
  * account. Meta does not publish a token-revocation endpoint for Instagram
  * Login, so the user is told to also remove app access in Instagram settings.
+ *
+ * Dispatched by api/auth/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk } from '../_lib/http.js';
-import { requireUser } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { select, update } from '../_lib/supabase.js';
-import { createNotification, NOTIFICATION_TYPES } from '../_lib/notifications.js';
+import { createHandler, sendOk } from '../../http.js';
+import { requireUser } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { select, update } from '../../supabase.js';
+import { createNotification, NOTIFICATION_TYPES } from '../../notifications.js';
 
 export default createHandler({
   methods: ['POST'],

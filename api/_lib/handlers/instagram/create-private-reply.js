@@ -2,15 +2,18 @@
  * POST /api/instagram/create-private-reply
  * Sends one manual private reply to a comment (same Meta rules as automations:
  * own media only, one reply per comment, 7-day window).
+ *
+ * Dispatched by api/instagram/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest, conflict } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { graphGet, sendPrivateReply } from '../_lib/meta.js';
-import { selectOne, insert, update } from '../_lib/supabase.js';
-import { readJsonBody } from '../_lib/http.js';
-import { cleanText, LIMITS } from '../_lib/validation.js';
+import { createHandler, sendOk, badRequest, conflict } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { graphGet, sendPrivateReply } from '../../meta.js';
+import { selectOne, insert, update } from '../../supabase.js';
+import { readJsonBody } from '../../http.js';
+import { cleanText, LIMITS } from '../../validation.js';
 
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 

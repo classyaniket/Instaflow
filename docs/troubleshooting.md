@@ -167,6 +167,33 @@ It does not cache `/api/` or cross-origin responses, and only static assets are 
 `STATIC_CACHE`. Verify in DevTools → Application → Cache Storage. To wipe:
 DevTools → Application → Clear site data, or post `CLEAR_CACHES` to the worker.
 
+## Deployment
+
+### "No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan"
+
+Vercel turns every file under `api/` into its own function, except paths with a
+`_`-prefixed segment (`api/_lib/**`), and the Hobby plan allows 12 per deployment.
+The build succeeds and the failure appears at **Deploying outputs**.
+
+Check the count locally:
+
+```bash
+npm run functions
+```
+
+InstaFlow deploys 6 functions: `api/config.js`, `api/auth/[action].js`,
+`api/automations/[action].js`, `api/instagram/[action].js`,
+`api/analytics/overview.js` and `api/webhooks/instagram.js`. Each `[action].js`
+file is one dynamic route that dispatches to the handlers in
+`api/_lib/handlers/<group>/`, so a new endpoint must be added there (and wired
+into that group's `[action].js`) rather than as a new file under `api/`. Do not
+upgrade to Pro to work around the limit; keep the total at 12 or fewer.
+
+### `/api/<group>/<unknown>` returns 404 `NOT_FOUND`
+
+Expected. The group routers only run allow-listed actions
+(`api/_lib/router.js`); anything else is refused before a handler is loaded.
+
 ## Local development
 
 ### `vercel dev` returns 404 for `/api/...`

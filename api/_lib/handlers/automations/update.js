@@ -1,15 +1,18 @@
 /**
  * POST /api/automations/update
  * Partial update with server-side ownership enforcement and activation rules.
+ *
+ * Dispatched by api/automations/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest, notFound, forbidden } from '../_lib/http.js';
-import { requireUser, requireInstagramAccount } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { readJsonBody } from '../_lib/http.js';
-import { validateAutomationInput, assertActivatable, isUuid, ValidationError } from '../_lib/validation.js';
-import { selectOne, update } from '../_lib/supabase.js';
-import { graphGet } from '../_lib/meta.js';
+import { createHandler, sendOk, badRequest, notFound, forbidden } from '../../http.js';
+import { requireUser, requireInstagramAccount } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { readJsonBody } from '../../http.js';
+import { validateAutomationInput, assertActivatable, isUuid, ValidationError } from '../../validation.js';
+import { selectOne, update } from '../../supabase.js';
+import { graphGet } from '../../meta.js';
 
 export default createHandler({
   methods: ['POST'],

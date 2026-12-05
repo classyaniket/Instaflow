@@ -84,41 +84,44 @@ InstaFlow is an independent product, not affiliated with Meta or Instagram.
 │   ├── components/             sidebar, navbar, modal, toast, dropdown, loading, empty-state
 │   └── pages/                  home, reels, automations, automation-editor, inbox,
 │                               analytics, profile, notifications, search, settings
-├── api/
+├── api/                        6 serverless functions (Hobby limit is 12)
 │   ├── config.js               public runtime configuration
-│   ├── auth/                   instagram-connect, instagram-callback, disconnect
-│   ├── instagram/              get-account, get-media, get-comments,
+│   ├── auth/[action].js        instagram-connect, instagram-callback, disconnect
+│   ├── instagram/[action].js   get-account, get-media, get-comments,
 │   │                           create-private-reply, send-message,
 │   │                           subscribe-webhooks (per-account subscription)
 │   ├── webhooks/instagram.js   Meta verification + signed delivery
-│   ├── automations/            create, update, delete, toggle, list
+│   ├── automations/[action].js create, update, delete, toggle, list
 │   ├── analytics/overview.js
-│   └── _lib/                   env, http, crypto, supabase, meta, auth,
+│   └── _lib/                   env, http, crypto, supabase, meta, auth, router,
 │                               validation, keywords, rate-limit, notifications,
-│                               webhook-processor
+│                               webhook-processor + handlers/<group>/<action>
 ├── database/                   schema.sql, policies.sql, indexes.sql, seed.sql
 ├── docs/                       installation, environment-variables, instagram-setup,
 │                               supabase-setup, deployment, troubleshooting
-├── scripts/                    verify-project.js, generate-icons.py
+├── scripts/                    verify-project.js, count-functions.js, dev-server.js,
+│                               generate-icons.py
 └── tests/                      keyword, validation, crypto, env, webhook endpoint,
-                                webhook subscription, auth suites
+                                webhook subscription, auth, API router, API endpoint
+                                and function-count suites
 ```
 
-Everything listed in the original specification is present (82 required files),
-plus `offline.html`, `api/config.js`, `api/_lib/*`, `scripts/*` and `tests/*`, which
-are documented below.
+Everything listed in the original specification is present, plus `offline.html`,
+`api/config.js`, `api/_lib/*`, `scripts/*` and `tests/*`, which are documented below.
 
 ### Additional files and why
 
 | File | Reason |
 | --- | --- |
-| `api/_lib/*` | Shared server modules (env validation, crypto, Meta client, Supabase REST, auth, rate limit, webhook processor). Keeping them out of `api/` route paths prevents Vercel from deploying them as public endpoints. |
+| `api/_lib/*` | Shared server modules (env validation, crypto, Meta client, Supabase REST, auth, rate limit, webhook processor, action router). Vercel ignores paths with a `_`-prefixed segment, so nothing here is deployed as a function or exposed as an endpoint. |
+| `api/_lib/handlers/<group>/<action>.js` | The endpoint handlers themselves. Each group is served by one dynamic function file, `api/<group>/[action].js`, so the project deploys 6 functions instead of 17 while every URL stays the same. |
 | `api/config.js` | Public runtime config so secrets are never inlined into static JS and no build step is needed. |
 | `offline.html` | Service-worker offline fallback required by the PWA requirement. |
-| `scripts/verify-project.js` | Automated verification of the 82 files, imports, secrets and env hygiene. |
+| `scripts/verify-project.js` | Automated verification of the 88 files, imports, secrets, env hygiene and the Vercel function budget. |
+| `scripts/count-functions.js` | Lists the functions Vercel will deploy and fails if the Hobby limit of 12 is exceeded (`npm run functions`). |
 | `scripts/dev-server.js` | Local static + `/api` server so `npm run dev` works without the Vercel CLI. It executes the real handlers — nothing is mocked. |
 | `scripts/generate-icons.py` | Reproducible PNG icon generation (no design tooling needed). |
-| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth). |
+| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth) plus routing, endpoint and function-count suites. |
 
 ## Local setup
 
@@ -129,8 +132,9 @@ npm install          # no dependencies; validates package.json
 cp .env.example .env # then fill in values
 npm run dev          # http://localhost:3000 (static + /api via scripts/dev-server.js)
 npm run dev:vercel   # optional: vercel dev, if you have the CLI and a linked project
-npm test             # 78 tests
+npm test             # 121 tests
 npm run check        # static verification
+npm run functions    # Vercel function audit (must stay at 12 or fewer)
 ```
 
 Full walkthrough: [`docs/installation.md`](docs/installation.md).
@@ -216,6 +220,30 @@ Merge after review; every push to `main` triggers a Vercel production deployment
 6. Configure the webhook URL + verify token in Meta, subscribe to `comments` and `messages`.
 7. Run the 14 post-deploy checks in [`docs/deployment.md`](docs/deployment.md).
 
+### Serverless function budget
+
+Vercel creates one function per file in `api/` (files under a `_`-prefixed path
+are skipped) and the Hobby plan allows **12 functions per deployment**. InstaFlow
+deploys **6**:
+
+| Function file | Public URLs |
+| --- | --- |
+| `api/config.js` | `/api/config` |
+| `api/auth/[action].js` | `/api/auth/instagram-connect`, `/api/auth/instagram-callback`, `/api/auth/disconnect` |
+| `api/automations/[action].js` | `/api/automations/list`, `/create`, `/update`, `/delete`, `/toggle` |
+| `api/instagram/[action].js` | `/api/instagram/get-account`, `/get-media`, `/get-comments`, `/create-private-reply`, `/send-message`, `/subscribe-webhooks` |
+| `api/analytics/overview.js` | `/api/analytics/overview` |
+| `api/webhooks/instagram.js` | `/api/webhooks/instagram` |
+
+Each `[action].js` file is a single function that dispatches the path segment to
+the matching handler in `api/_lib/handlers/<group>/` through an allow-list
+(`api/_lib/router.js`). No URL changed, so `META_REDIRECT_URI`, the Meta webhook
+URL and the browser client keep working as they are.
+
+When you add an endpoint, put the handler in `api/_lib/handlers/<group>/`, add it
+to that group's `[action].js`, and run `npm run functions` (also part of
+`npm test` and `npm run check`) to confirm the total is still 12 or fewer.
+
 ## PWA installation
 
 - Android/Chrome: menu → **Install app** (or the in-app install prompt after visiting twice).
@@ -249,12 +277,14 @@ Merge after review; every push to `main` triggers a Vercel production deployment
 ## Testing
 
 ```bash
-npm test        # 78 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth
-npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan
+npm test        # 121 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, function count
+npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan, Vercel function budget
+npm run functions # lists the deployed functions and enforces the 12-function Hobby limit
 ```
 
-Tests cover pure logic and security primitives; they do not call Meta or Supabase,
-so a green run does not mean the live integration is approved. Use the post-deploy
+Tests cover pure logic, security primitives, routing and every endpoint against an
+in-memory Supabase/Instagram stand-in; they do not call Meta or Supabase, so a
+green run does not mean the live integration is approved. Use the post-deploy
 checklist for that.
 
 ## License

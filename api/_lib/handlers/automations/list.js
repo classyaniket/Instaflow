@@ -1,12 +1,15 @@
 /**
  * GET /api/automations/list?status=all|active|inactive&media_id=&q=&limit=&offset=
  * Lists only the caller's automations, with real aggregate counts.
+ *
+ * Dispatched by api/automations/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk, badRequest } from '../_lib/http.js';
-import { requireUser } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { select, count } from '../_lib/supabase.js';
+import { createHandler, sendOk, badRequest } from '../../http.js';
+import { requireUser } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { select, count } from '../../supabase.js';
 
 const MAX_LIMIT = 50;
 

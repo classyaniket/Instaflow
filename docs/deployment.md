@@ -25,6 +25,37 @@ git push -u origin feature/instaflow
 
 Vercel serves the HTML/CSS/JS as static files from the root and deploys each file
 under `api/` as a Node.js function (`package.json` declares `"type": "module"`).
+Paths with a `_`-prefixed segment (`api/_lib/**`) are skipped, so they are shared
+code, not functions.
+
+### Serverless function budget (Hobby plan: 12)
+
+The Hobby plan rejects a deployment with more than 12 functions
+(`exceeded_serverless_functions_per_deployment`). InstaFlow deploys **6**:
+
+| Function file | Public URLs |
+| --- | --- |
+| `api/config.js` | `/api/config` |
+| `api/auth/[action].js` | `/api/auth/instagram-connect`, `/api/auth/instagram-callback`, `/api/auth/disconnect` |
+| `api/automations/[action].js` | `/api/automations/list`, `/create`, `/update`, `/delete`, `/toggle` |
+| `api/instagram/[action].js` | `/api/instagram/get-account`, `/get-media`, `/get-comments`, `/create-private-reply`, `/send-message`, `/subscribe-webhooks` |
+| `api/analytics/overview.js` | `/api/analytics/overview` |
+| `api/webhooks/instagram.js` | `/api/webhooks/instagram` |
+
+The three `[action].js` files are Vercel dynamic routes: one function per group,
+dispatching the path segment to a handler in `api/_lib/handlers/<group>/` through
+the allow-list in `api/_lib/router.js`. Every URL is unchanged, so
+`META_REDIRECT_URI`, the Meta webhook URL and the browser client need no edits,
+and `vercel.json` needs no API rewrites — its `functions` pattern (`api/**/*.js`)
+already matches all six files.
+
+Verify the budget before every deploy:
+
+```bash
+npm run functions   # lists the functions and fails above 12
+```
+
+`npm test` and `npm run check` enforce the same limit.
 
 ## 3. Add environment variables
 
@@ -96,6 +127,7 @@ Run these in order and confirm each result:
 
 | # | Check | Pass criteria |
 | --- | --- | --- |
+| 0 | Vercel → Deployments → **Functions** | exactly 6 functions: `api/config`, `api/auth/[action]`, `api/automations/[action]`, `api/instagram/[action]`, `api/analytics/overview`, `api/webhooks/instagram` |
 | 1 | `GET /api/config` | `{ ok: true, data: { configured: true, graphApiVersionLabel: "v27.0" } }` |
 | 2 | Open `/home` while signed out | redirected to `/login.html?next=…` |
 | 3 | Sign up + sign in | lands on `/home`, no console errors |

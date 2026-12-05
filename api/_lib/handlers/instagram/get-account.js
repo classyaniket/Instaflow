@@ -2,14 +2,17 @@
  * GET /api/instagram/get-account
  * Returns the signed-in user's connected Instagram account (no token, ever)
  * plus the real connection state the UI needs to render.
+ *
+ * Dispatched by api/instagram/[action].js (one Serverless Function per group);
+ * the public URL is unchanged.
  */
 
-import { createHandler, sendOk } from '../_lib/http.js';
-import { requireUser } from '../_lib/auth.js';
-import { enforceRateLimit } from '../_lib/rate-limit.js';
-import { getInstagramAccount } from '../_lib/auth.js';
-import { selectOne } from '../_lib/supabase.js';
-import { getEnv } from '../_lib/env.js';
+import { createHandler, sendOk } from '../../http.js';
+import { requireUser } from '../../auth.js';
+import { enforceRateLimit } from '../../rate-limit.js';
+import { getInstagramAccount } from '../../auth.js';
+import { selectOne } from '../../supabase.js';
+import { getEnv } from '../../env.js';
 
 export default createHandler({
   methods: ['GET'],
