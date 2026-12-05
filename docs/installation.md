@@ -77,8 +77,8 @@ Fill every variable. Local values usually look like:
 
 ```env
 SUPABASE_URL=https://<ref>.supabase.co
-SUPABASE_ANON_KEY=<anon key>
-SUPABASE_SERVICE_ROLE_KEY=<service role key>
+SUPABASE_PUBLISHABLE_KEY=<publishable (anon) key>
+SUPABASE_SECRET_KEY=<secret (service_role) key>
 META_APP_ID=<numeric app id>
 META_APP_SECRET=<app secret>
 META_GRAPH_API_VERSION=27.0

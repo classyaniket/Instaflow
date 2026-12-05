@@ -193,11 +193,11 @@ test('GET /api/config returns browser-safe configuration and no secrets', async 
   assert.equal(response.json.ok, true);
   assert.equal(response.json.data.configured, true);
   assert.equal(response.json.data.supabaseUrl, 'https://test-project.supabase.co');
-  assert.equal(response.json.data.supabaseAnonKey, 'test-anon-key');
+  assert.equal(response.json.data.supabasePublishableKey, 'test-publishable-key');
   assert.equal(response.json.data.graphApiVersionLabel, 'v27.0');
   assert.equal(response.headers['cache-control'], 'no-store, max-age=0');
   // Server-only values never leave the function.
-  assert.ok(!response.text.includes('test-service-role-key'));
+  assert.ok(!response.text.includes('test-secret-key'));
   assert.ok(!response.text.includes(env.META_APP_SECRET));
   assert.ok(!response.text.includes(env.META_WEBHOOK_VERIFY_TOKEN));
   assert.ok(!response.text.includes(env.ENCRYPTION_KEY));

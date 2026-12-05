@@ -1,7 +1,10 @@
 /**
  * GET /api/config
  * Public runtime configuration for the browser: only browser-safe values.
- * Every secret stays server-side; the anon key is protected by RLS.
+ *
+ * SUPABASE_PUBLISHABLE_KEY is public by design — Row Level Security (see
+ * database/policies.sql) is what protects the data. SUPABASE_SECRET_KEY never
+ * appears in any response from any endpoint.
  */
 
 import { createHandler, sendOk } from './_lib/http.js';
@@ -13,7 +16,7 @@ export default createHandler({
     const status = getConfigStatus();
     let publicValues = {
       supabaseUrl: null,
-      supabaseAnonKey: null,
+      supabasePublishableKey: null,
       appEnv: process.env.APP_ENV || process.env.NODE_ENV || 'development',
     };
 
@@ -21,7 +24,7 @@ export default createHandler({
       const env = getEnv();
       publicValues = {
         supabaseUrl: env.supabaseUrl,
-        supabaseAnonKey: env.supabaseAnonKey,
+        supabasePublishableKey: env.supabasePublishableKey,
         appEnv: env.appEnv,
       };
     }
@@ -31,6 +34,12 @@ export default createHandler({
       appVersion: '1.0.0',
       configured: status.configured,
       setupMissing: status.missing,
+      setupInvalid: status.invalid,
+      // Retired variable names that are still set: { from, to } pairs, names only.
+      setupLegacy: status.legacy,
+      // Missing names grouped by capability, so the setup screen can explain
+      // which part of the deployment is incomplete (Supabase, security, Meta).
+      setupGroups: status.groups,
       graphApiVersion: status.graphApiVersion,
       graphApiVersionLabel: status.graphApiVersionLabel,
       // The Graph API version is public information (it appears in request URLs).

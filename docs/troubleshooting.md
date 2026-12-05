@@ -8,7 +8,18 @@ trust the message in the UI/response — `code` is always included.
 ### The app shows "InstaFlow is not configured yet"
 
 `/api/config` returned `configured: false`. The screen lists the missing variable
-names. Add them in Vercel and **redeploy** (see `docs/environment-variables.md`).
+names, grouped by capability (Supabase / security / Instagram), plus any variable
+that is present but invalid. Add or fix them in Vercel and **redeploy**
+(see `docs/environment-variables.md`).
+
+### The screen offers to rename the Supabase keys
+
+The old names are retired and are **not read** by any code path:
+`SUPABASE_ANON_KEY` → `SUPABASE_PUBLISHABLE_KEY` and
+`SUPABASE_SERVICE_ROLE_KEY` → `SUPABASE_SECRET_KEY`. Rename them in Vercel, then
+redeploy. The
+setup screen shows the exact `old → new` mapping, and `GET /api/config` returns it
+in `setupLegacy`.
 
 ### API returns `503 SETUP_REQUIRED`
 
@@ -17,7 +28,9 @@ A required variable is missing or malformed. The `details.missing` /
 
 - `ENCRYPTION_KEY` is not base64 of 32 bytes (must be 44 chars ending `=`).
 - `SUPABASE_URL` has a trailing slash or a path (`/rest/v1`).
-- `SUPABASE_SERVICE_ROLE_KEY` is the publishable key instead of the secret key.
+- `SUPABASE_SECRET_KEY` is the publishable key instead of the secret key.
+- `SUPABASE_PUBLISHABLE_KEY` holds a secret key (it would be sent to the browser, so
+  the deployment is refused).
 - `META_GRAPH_API_VERSION` is `27` instead of `27.0` (rejected on purpose).
 
 ### "ENCRYPTION_KEY must be the base64 encoding of exactly 32 bytes"
@@ -152,14 +165,14 @@ Authentication → URL Configuration → Redirect URLs include
 
 Access tokens last one hour and refresh automatically. A 401 during a refresh
 clears the session and redirects to login. If it happens constantly, confirm the
-anon key matches the project.
+publishable key matches the project.
 
 ## Security-related behaviour
 
 ### `instagram_accounts` returns a permission error for `access_token_encrypted`
 
 That is correct: the column is revoked from `authenticated` on purpose. Only
-serverless functions with the service-role key can read it.
+serverless functions with `SUPABASE_SECRET_KEY` can read it.
 
 ### Service worker caching user data?
 

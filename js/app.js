@@ -7,7 +7,7 @@
  * anon key and public configuration.
  */
 
-import { loadConfig, isConfigured, APP_VERSION, graphApiVersionLabel } from './config.js';
+import { loadConfig, isConfigured, getSetupStatus, APP_VERSION, graphApiVersionLabel } from './config.js';
 import { bootstrapAuth, currentUser, getProfile, logout, requireAuth } from './auth.js';
 import { initTheme, getTheme } from './theme.js';
 import { renderSidebar, renderBottomNav, updateNavBadges } from './components/sidebar.js';
@@ -75,32 +75,89 @@ async function handleLogout() {
   window.location.replace('/login.html');
 }
 
-function renderSetupScreen(missing = []) {
+function setupGroupList(groups) {
+  return groups
+    .map(
+      (group) => `
+        <div class="setup-group">
+          <div class="settings-row-title">${esc(group.label)}</div>
+          <div class="text-mono text-sm">${esc(group.missing.join(', '))}</div>
+        </div>`
+    )
+    .join('');
+}
+
+function renderSetupScreen() {
+  const setup = getSetupStatus();
   const boot = document.getElementById('boot');
   if (boot) boot.remove();
   const shell = document.getElementById('app-shell');
   if (shell) shell.hidden = true;
 
+  const legacyNotes = setup.legacy.length
+    ? `<div class="alert alert-warning">
+        <div>
+          <div class="alert-title">Retired variable names</div>
+          <div>The deployment still sets names InstaFlow no longer reads. Rename them in Vercel:</div>
+          <ul class="setup-list">
+            ${setup.legacy
+              .map((entry) => `<li><code>${esc(entry.from)}</code> &rarr; <code>${esc(entry.to)}</code></li>`)
+              .join('')}
+          </ul>
+        </div>
+      </div>`
+    : '';
+
+  const invalidNotes = setup.invalid.length
+    ? `<div class="alert alert-danger">
+        <div>
+          <div class="alert-title">Present but not accepted</div>
+          <div class="text-mono">${esc(setup.invalid.join(', '))}</div>
+          <div class="text-sm">These variables are set but fail validation (format, or a key pasted into the wrong slot). The API returns the exact reason in <code>details.invalid</code>.</div>
+        </div>
+      </div>`
+    : '';
+
   const container = document.createElement('div');
   container.className = 'auth-main';
   container.innerHTML = `
-    <div class="auth-card" style="width:min(600px,100%)">
+    <div class="auth-card" style="width:min(640px,100%)">
       <div class="auth-card-header">
         <span class="badge badge-warning">Setup required</span>
         <h2 style="margin-top:var(--space-3)">InstaFlow is not configured yet</h2>
         <p>The deployment is running, but its environment variables are incomplete. This page never fakes an API — the application stays in a setup state until configuration is valid.</p>
       </div>
+
       ${
-        missing.length
+        setup.missing.length
           ? `<div class="alert alert-warning" style="margin-bottom:var(--space-4)">
-              <div><div class="alert-title">Missing variables</div>
-              <div class="text-mono">${esc(missing.join(', '))}</div></div>
+              <div>
+                <div class="alert-title">Missing variables</div>
+                <div class="text-mono">${esc(setup.missing.join(', '))}</div>
+              </div>
             </div>`
           : ''
       }
+      ${legacyNotes}
+      ${invalidNotes}
+
       <div class="stack">
-        <p class="text-sm">Set the variables in <strong>Vercel → Project → Settings → Environment Variables</strong>, then redeploy. The required list and setup order are documented in <code>docs/environment-variables.md</code>.</p>
-        <p class="text-sm">Minimum set: <code>SUPABASE_URL</code>, <code>SUPABASE_ANON_KEY</code>, <code>SUPABASE_SERVICE_ROLE_KEY</code>, <code>META_APP_ID</code>, <code>META_APP_SECRET</code>, <code>META_REDIRECT_URI</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code>, <code>ENCRYPTION_KEY</code>.</p>
+        ${
+          setup.groups.length
+            ? `<div class="stack">${setupGroupList(setup.groups)}</div>`
+            : ''
+        }
+        <p class="text-sm">Set the variables in <strong>Vercel → Project → Settings → Environment Variables</strong>, then <strong>redeploy</strong>. Environment values are snapshotted per deployment.</p>
+        <p class="text-sm">
+          <strong>Supabase:</strong> <code>SUPABASE_URL</code>, <code>SUPABASE_PUBLISHABLE_KEY</code> (browser-safe, RLS-protected),
+          <code>SUPABASE_SECRET_KEY</code> (server only — never sent to the browser).
+        </p>
+        <p class="text-sm">
+          <strong>Instagram:</strong> <code>META_APP_ID</code>, <code>META_APP_SECRET</code>, <code>META_REDIRECT_URI</code>
+          are required for the "Connect Instagram" flow; <code>META_WEBHOOK_VERIFY_TOKEN</code> is additionally required for
+          comment webhooks. Sign-up and sign-in themselves only need Supabase.
+        </p>
+        <p class="text-sm">Full reference: <code>docs/environment-variables.md</code>.</p>
       </div>
       <div class="auth-meta">InstaFlow ${APP_VERSION}</div>
     </div>
@@ -205,7 +262,7 @@ async function boot() {
     initTheme(getProfile()?.theme);
 
     if (!config.configured || !isConfigured()) {
-      renderSetupScreen(config.setupMissing || []);
+      renderSetupScreen();
       return;
     }
 

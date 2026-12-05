@@ -7,8 +7,12 @@
  *   - network-first for navigations, stale-while-revalidate for static files
  */
 
-const SHELL_CACHE = 'instaflow-shell-v1';
-const STATIC_CACHE = 'instaflow-static-v1';
+// Bump BOTH version suffixes whenever shell files change shape (for example the
+// rename from supabaseAnonKey to supabasePublishableKey). The activate handler
+// deletes every cache that is not the current pair, so a stale js/ module can
+// never pair with a newer /api/config payload.
+const SHELL_CACHE = 'instaflow-shell-v2';
+const STATIC_CACHE = 'instaflow-static-v2';
 
 const SHELL_FILES = [
   '/',

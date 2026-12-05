@@ -1,9 +1,9 @@
 /**
  * Minimal Supabase REST client for serverless functions.
  *
- * Uses the service-role key (bypasses RLS) so every query MUST be scoped by an
- * authenticated user id or a verified webhook association. Nothing here is
- * importable from browser code.
+ * Uses SUPABASE_SECRET_KEY (the secret / service_role key, which bypasses RLS),
+ * so every query MUST be scoped by an authenticated user id or a verified
+ * webhook association. Nothing here is importable from browser code.
  */
 
 import { getEnv } from './env.js';
@@ -27,8 +27,8 @@ async function restRequest(path, { method = 'GET', body, headers = {}, prefer, a
   const response = await fetch(endpoint(path), {
     method,
     headers: {
-      apikey: apikey || env.supabaseServiceRoleKey,
-      Authorization: `Bearer ${bearer || env.supabaseServiceRoleKey}`,
+      apikey: apikey || env.supabaseSecretKey,
+      Authorization: `Bearer ${bearer || env.supabaseSecretKey}`,
       'Content-Type': 'application/json',
       ...(prefer ? { Prefer: prefer } : {}),
       ...headers,
@@ -89,8 +89,8 @@ export async function count(table, params = {}) {
   const response = await fetch(endpoint(`/rest/v1/${table}${buildQuery({ select: 'id', ...params })}`), {
     method: 'HEAD',
     headers: {
-      apikey: getEnv().supabaseServiceRoleKey,
-      Authorization: `Bearer ${getEnv().supabaseServiceRoleKey}`,
+      apikey: getEnv().supabaseSecretKey,
+      Authorization: `Bearer ${getEnv().supabaseSecretKey}`,
       Prefer: 'count=exact',
       Range: '0-0',
     },
@@ -140,14 +140,15 @@ export async function rpc(fn, args = {}) {
 
 /**
  * Verifies a Supabase access token and returns the authenticated user.
- * Uses the anon key, exactly like the browser would.
+ * Uses SUPABASE_PUBLISHABLE_KEY (the publishable / anon key), exactly like the
+ * browser would — never the secret key.
  */
 export async function getUserFromToken(accessToken) {
   if (!accessToken) return null;
   const env = getEnv();
   const response = await fetch(`${env.supabaseUrl}/auth/v1/user`, {
     headers: {
-      apikey: env.supabaseAnonKey,
+      apikey: env.supabasePublishableKey,
       Authorization: `Bearer ${accessToken}`,
     },
   });

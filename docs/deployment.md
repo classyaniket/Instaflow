@@ -64,8 +64,8 @@ npm run functions   # lists the functions and fails above 12
 
 ```text
 SUPABASE_URL
-SUPABASE_ANON_KEY
-SUPABASE_SERVICE_ROLE_KEY
+SUPABASE_PUBLISHABLE_KEY
+SUPABASE_SECRET_KEY
 META_APP_ID
 META_APP_SECRET
 META_GRAPH_API_VERSION=27.0
@@ -78,6 +78,7 @@ ENCRYPTION_KEY
 
 Checklist:
 
+- [ ] Supabase keys use the current names: `SUPABASE_PUBLISHABLE_KEY` + `SUPABASE_SECRET_KEY` (not the retired `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` names).
 - [ ] No key prefixed with `NEXT_PUBLIC_` or `VITE_` (this is not a bundler project; such a prefix would not be read anyway).
 - [ ] `ENCRYPTION_KEY` is 44 characters, ends with `=`, and was generated locally.
 - [ ] `META_GRAPH_API_VERSION` is `27.0` (or your chosen, supported version).
