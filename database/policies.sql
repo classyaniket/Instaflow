@@ -162,5 +162,40 @@ revoke all on public.webhook_events from anon, authenticated;
 -- ---------------------------------------------------------------------------
 revoke all on public.profiles from anon;
 
+-- ---------------------------------------------------------------------------
+-- Data API grants (required since Supabase stopped granting them automatically)
+--
+-- Since 2026-10-30 a new table in `public` grants nothing to `anon`,
+-- `authenticated` or `service_role`. Grants decide whether a role can reach a
+-- table at all; the RLS policies above still decide which rows it sees. Every
+-- privilege this application relies on is therefore granted explicitly here.
+--
+-- Without the `service_role` grants below, every serverless function fails with
+-- "permission denied for table ..." even though it uses SUPABASE_SECRET_KEY:
+-- a secret key bypasses RLS, not a missing GRANT.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to service_role, authenticated;
+
+-- Server side: SUPABASE_SECRET_KEY authenticates as `service_role`, which has
+-- BYPASSRLS. These are the tables api/ reads or writes; each query there is
+-- scoped by the verified user id or a verified webhook association.
+grant select, insert, update, delete on table
+  public.instagram_accounts,
+  public.automations,
+  public.automation_logs,
+  public.conversations,
+  public.messages,
+  public.notifications,
+  public.webhook_events
+to service_role;
+
+-- The updated_at trigger function runs as the role that writes the row.
+grant execute on function public.set_updated_at() to service_role, authenticated;
+
+-- Browser: `authenticated` reads and updates its own profile row (RLS above
+-- limits it to auth.uid() = id).
+revoke all on table public.profiles from anon, authenticated;
+grant select, insert, update on table public.profiles to authenticated;
+
 comment on table public.webhook_events is
   'Server-only webhook bookkeeping. RLS enabled with no authenticated policies.';

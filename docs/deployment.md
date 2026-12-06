@@ -49,6 +49,27 @@ the allow-list in `api/_lib/router.js`. Every URL is unchanged, so
 and `vercel.json` needs no API rewrites — its `functions` pattern (`api/**/*.js`)
 already matches all six files.
 
+### Rewrites must not keep the `.html` extension (`cleanUrls`)
+
+`vercel.json` sets `cleanUrls: true`, so the build output contains no `.html`
+files: `privacy.html` is served at `/privacy`, `terms.html` at `/terms` and
+`index.html` at `/`. A rewrite whose destination keeps the extension
+(`/index.html`, `/privacy.html`) matches nothing, and the request falls through
+to Vercel's 404 page. `/index` is not a valid destination either: `cleanUrls`
+redirects it to `/` before the filesystem is consulted, which would drop the
+page path from the address bar.
+
+| Rewrite | Destination | Why |
+| --- | --- | --- |
+| `/settings`, `/home`, `/reels`, `/automations`, `/automations/new`, `/automations/:id`, `/automations/:id/edit`, `/inbox`, `/inbox/:id`, `/analytics`, `/profile`, `/notifications`, `/search` | `/` | the app shell (`index.html`); the address bar keeps the page path |
+| `/privacy-policy` | `/privacy` | `privacy.html` |
+| `/terms-of-service` | `/terms` | `terms.html` |
+
+This is what made the Instagram connection look broken in production: the OAuth
+callback worked and redirected to `/settings?instagram=…`, and `/settings`
+answered Vercel's `NOT_FOUND`. `npm run check` fails on any `.html` or
+`/index` destination while `cleanUrls` is on.
+
 Verify the budget before every deploy:
 
 ```bash
@@ -77,7 +98,14 @@ APP_ENV=production
 ENCRYPTION_KEY
 ```
 
-For Unified Login, apply `database/migrations/20261205_instagram_api_mode.sql` before deploying and follow [Instagram setup](instagram-setup.md#unified-login-for-new-meta-apps). Leave `META_LOGIN_CONFIG_ID` empty only for existing Instagram Login apps.
+Before deploying, apply every file in `database/migrations/` in the Supabase SQL Editor, oldest first:
+
+| Migration | Why |
+| --- | --- |
+| `20261205_instagram_api_mode.sql` | Unified Login column. Follow [Instagram setup](instagram-setup.md#unified-login-for-new-meta-apps). Leave `META_LOGIN_CONFIG_ID` empty only for existing Instagram Login apps. |
+| `20261206_data_api_grants.sql` | Grants `service_role` the Data API privileges Supabase no longer grants automatically, and restores the browser's access to its own `profiles` row. Without it every API call fails with `permission denied for table …` / `Could not count records.`. Idempotent; verifies itself. |
+
+Both are additive; neither changes an environment variable.
 
 Checklist:
 
@@ -132,6 +160,9 @@ Run these in order and confirm each result:
 | # | Check | Pass criteria |
 | --- | --- | --- |
 | 0 | Vercel → Deployments → **Functions** | exactly 6 functions: `api/config`, `api/auth/[action]`, `api/automations/[action]`, `api/instagram/[action]`, `api/analytics/overview`, `api/webhooks/instagram` |
+| 0a | `GET /settings` | the app shell (HTTP 200). A Vercel `NOT_FOUND` page means the rewrite destination still ends in `.html` |
+| 0b | `GET /api/auth/instagram-callback` (no query) | `302` to `/settings?instagram=error&reason=bad_request`, then the app shell. Follow the redirect: if the *final* page is Vercel's `NOT_FOUND`, the callback ran and `/settings` is the broken part |
+| 0c | `GET /privacy-policy`, `GET /terms-of-service` | the legal pages, not a 404 |
 | 1 | `GET /api/config` | `{ ok: true, data: { configured: true, graphApiVersionLabel: "v27.0" } }` |
 | 2 | Open `/home` while signed out | redirected to `/login.html?next=…` |
 | 3 | Sign up + sign in | lands on `/home`, no console errors |
