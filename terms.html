@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Terms of service · InstaFlow</title>
   <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Terms for using InstaFlow, including acceptable use, Instagram and Meta requirements, service limitations, account termination, and liability.">
+  <title>Terms of Service · InstaFlow</title>
   <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/reset.css">
   <link rel="stylesheet" href="/css/variables.css">
@@ -13,66 +14,182 @@
   <link rel="stylesheet" href="/css/layout.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/sidebar.css">
   <style>
-    .legal { width: min(760px, 100%); margin: 0 auto; padding: var(--space-10) var(--space-5) var(--space-16); }
-    .legal h1 { margin-bottom: var(--space-2); }
-    .legal h2 { margin-top: var(--space-8); margin-bottom: var(--space-2); font-size: var(--text-lg); }
-    .legal p, .legal li { color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.7; }
-    .legal ul { padding-left: var(--space-5); margin: var(--space-3) 0; }
-    .legal code { background: var(--color-surface-sunken); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
-    .legal-nav { display: flex; gap: var(--space-3); margin-bottom: var(--space-8); font-size: var(--text-sm); }
+    body { min-width: 320px; background: var(--color-background); }
+    .legal-shell { width:min(100% - 32px, 1040px); margin:0 auto; padding:28px 0 72px; }
+    .legal-header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:2px 0 26px; border-bottom:1px solid var(--color-border); }
+    .brand { padding-left:0; text-decoration:none; }
+    .brand:focus-visible, .legal-nav a:focus-visible, .legal-toc a:focus-visible { outline:3px solid var(--color-focus); outline-offset:4px; border-radius:4px; }
+    .legal-nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; font-size:var(--text-sm); }
+    .legal-nav a { color:var(--color-text-secondary); text-decoration:none; }
+    .legal-nav a:hover { color:var(--color-primary); }
+    .legal-hero { padding:52px 0 30px; max-width:760px; }
+    .legal-eyebrow { display:inline-flex; align-items:center; gap:8px; color:var(--color-primary); font-size:var(--text-xs); font-weight:650; letter-spacing:.08em; text-transform:uppercase; }
+    .legal-eyebrow::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+    .legal-hero h1 { margin:13px 0 12px; font-size:clamp(2rem, 5vw, 3.2rem); letter-spacing:-.045em; line-height:1.08; }
+    .legal-lede { max-width:66ch; font-size:clamp(1rem, 2vw, 1.1rem); line-height:1.7; color:var(--color-text-secondary); }
+    .legal-meta { margin-top:20px; color:var(--color-muted); font-size:var(--text-sm); }
+    .legal-layout { display:grid; grid-template-columns:220px minmax(0, 1fr); gap:48px; align-items:start; }
+    .legal-toc { position:sticky; top:24px; padding:20px 16px; border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-surface); }
+    .legal-toc h2 { margin:0 0 12px; font-size:var(--text-sm); }
+    .legal-toc ol { display:grid; gap:9px; margin:0; padding-left:20px; color:var(--color-muted); font-size:var(--text-xs); line-height:1.45; }
+    .legal-toc a { color:var(--color-text-secondary); text-decoration:none; }
+    .legal-toc a:hover { color:var(--color-primary); text-decoration:underline; }
+    .legal-content { min-width:0; padding:28px clamp(20px, 4vw, 42px); border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface); box-shadow:var(--shadow-xs); }
+    .legal-content section + section { margin-top:34px; padding-top:30px; border-top:1px solid var(--color-border); }
+    .legal-content h2 { margin:0 0 12px; font-size:var(--text-lg); letter-spacing:-.015em; }
+    .legal-content p, .legal-content li { color:var(--color-text-secondary); font-size:var(--text-sm); line-height:1.75; }
+    .legal-content p { margin:9px 0; }
+    .legal-content ul { display:grid; gap:7px; margin:10px 0 14px; padding-left:22px; }
+    .legal-content li::marker { color:var(--color-primary); }
+    .legal-content a { color:var(--color-primary); overflow-wrap:anywhere; }
+    .legal-content strong { color:var(--color-text); font-weight:650; }
+    .legal-note { margin:18px 0; padding:16px 18px; border:1px solid color-mix(in srgb, var(--color-primary) 24%, var(--color-border)); border-radius:var(--radius-md); background:var(--color-primary-soft); }
+    .legal-note p { margin:0; }
+    .legal-footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:16px; padding-top:22px; color:var(--color-muted); font-size:var(--text-xs); }
+    .legal-footer nav { display:flex; flex-wrap:wrap; gap:16px; }
+    @media (max-width:760px) {
+      .legal-shell { width:min(100% - 24px, 680px); padding-top:16px; }
+      .legal-header { align-items:flex-start; flex-direction:column; gap:16px; padding-bottom:18px; }
+      .legal-nav { gap:8px 16px; }
+      .legal-hero { padding:34px 0 22px; }
+      .legal-layout { display:block; }
+      .legal-toc { position:static; margin-bottom:16px; }
+      .legal-toc ol { grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:20px; }
+      .legal-content { padding:24px 19px; border-radius:var(--radius-lg); }
+    }
+    @media (max-width:420px) {
+      .legal-toc ol { grid-template-columns:1fr; }
+      .legal-footer { flex-direction:column; }
+    }
+    @media (prefers-reduced-motion: no-preference) { html { scroll-behavior:smooth; } }
   </style>
 </head>
 <body>
-  <main class="legal">
-    <div class="brand" style="padding-left:0">
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/></svg>
-      </span>
-      <span class="brand-name">InstaFlow</span>
-    </div>
+  <div class="legal-shell">
+    <header class="legal-header">
+      <a class="brand" href="/" aria-label="InstaFlow home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-name">InstaFlow</span>
+      </a>
+      <nav class="legal-nav" aria-label="Main navigation">
+        <a href="/privacy-policy">Privacy Policy</a>
+        <a href="#terms" aria-current="page">Terms of Service</a>
+        <a href="/">Open InstaFlow</a>
+      </nav>
+    </header>
 
-    <nav class="legal-nav">
-      <a class="link" href="/privacy.html">Privacy</a>
-      <a class="link" href="/terms.html">Terms</a>
-      <a class="link" href="/">Open app</a>
-    </nav>
+    <main>
+      <div class="legal-hero">
+        <div class="legal-eyebrow">Using InstaFlow</div>
+        <h1>Terms of Service</h1>
+        <p class="legal-lede">These terms describe the rules and limitations that apply when you use InstaFlow to manage an Instagram professional account.</p>
+        <p class="legal-meta">Effective date: December 6, 2026</p>
+      </div>
 
-    <h1>Terms of service</h1>
-    <p class="text-xs text-muted">Last updated: 4 December 2026. This is the default agreement for this InstaFlow deployment; the operator should review it with counsel.</p>
+      <div class="legal-layout">
+        <nav class="legal-toc" aria-label="On this page">
+          <h2>On this page</h2>
+          <ol>
+            <li><a href="#terms">Agreement and service</a></li>
+            <li><a href="#accounts">Accounts and authority</a></li>
+            <li><a href="#use">Acceptable use</a></li>
+            <li><a href="#meta">Instagram and Meta</a></li>
+            <li><a href="#content">Your settings and content</a></li>
+            <li><a href="#limitations">Service limitations</a></li>
+            <li><a href="#termination">Ending or suspending access</a></li>
+            <li><a href="#liability">Disclaimers and liability</a></li>
+            <li><a href="#changes">Changes and contact</a></li>
+          </ol>
+        </nav>
 
-    <h2>1. The service</h2>
-    <p>InstaFlow lets the operator of an Instagram professional account create automations that send one private reply when a comment matches configured keywords, using Meta's official Instagram Platform API. InstaFlow is an independent product and is not affiliated with, endorsed by, or sponsored by Meta Platforms or Instagram.</p>
+        <article class="legal-content">
+          <section id="terms">
+            <h2>1. Agreement and service</h2>
+            <p>By creating an InstaFlow account or using the service, you agree to these Terms of Service. The sign-up flow asks you to accept the Terms and the Privacy Policy. If you do not agree, do not use InstaFlow.</p>
+            <p>InstaFlow is an application for Instagram professional accounts. It uses Meta's official Instagram Platform APIs to show account media and comments, create keyword-based comment automations, send eligible private replies, and display conversations and messages made available by Meta.</p>
+            <p>InstaFlow is independent and is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. or Instagram. “Instagram” and “Meta” refer to their respective platform services and operators.</p>
+          </section>
 
-    <h2>2. Your account and eligibility</h2>
-    <p>You must be at least 13 years old (or the minimum age in your jurisdiction), provide accurate information, and keep your credentials secure. You may only connect Instagram accounts you own or are authorised to manage. Instagram Business and Creator accounts are supported; personal accounts are not supported by the official API.</p>
+          <section id="accounts">
+            <h2>2. Accounts and authority</h2>
+            <ul>
+              <li>You must provide accurate account information, protect your sign-in credentials, and promptly address activity you do not recognize.</li>
+              <li>You may connect only an Instagram professional account that you own or are authorized to manage. Instagram Business and Creator accounts are supported through the available Meta authorization flow; personal Instagram accounts are not supported by this integration.</li>
+              <li>You are responsible for ensuring that your use of the connected account and any content or messages you send comply with applicable law, Meta's terms, and any duties you owe to account owners or message recipients.</li>
+              <li>You must meet the minimum age required to use Instagram and the service in your location. InstaFlow is not intended for anyone under 13.</li>
+            </ul>
+          </section>
 
-    <h2>3. Acceptable use</h2>
-    <ul>
-      <li>Do not use InstaFlow to send spam, unsolicited messages, or repeated replies to the same person.</li>
-      <li>Do not attempt to circumvent Meta's rate limits, permissions, messaging windows or review requirements.</li>
-      <li>Do not attempt to verify or infer follower status of other people: the official API does not provide it and this app does not fake it.</li>
-      <li>Do not scrape Instagram, use unofficial APIs or browser automation in connection with InstaFlow.</li>
-      <li>Do not upload unlawful, deceptive or infringing content in reply texts or resource links.</li>
-    </ul>
+          <section id="use">
+            <h2>3. Acceptable use</h2>
+            <p>Use InstaFlow only for lawful, authorized account management and in accordance with these terms. You agree not to:</p>
+            <ul>
+              <li>Send spam, deceptive, harassing, unlawful, or otherwise unwanted messages, or configure automations to do so.</li>
+              <li>Use reply text, keywords, or resource links that violate another person's rights or applicable law.</li>
+              <li>Attempt to bypass Meta permissions, messaging windows, rate limits, app-review requirements, or other platform safeguards.</li>
+              <li>Scrape Instagram, use unofficial APIs, automate a browser to interact with Instagram, or use InstaFlow to access data outside the permissions Meta grants.</li>
+              <li>Interfere with the service, probe or circumvent its security, or use it to violate the rights or privacy of others.</li>
+            </ul>
+            <p>You are responsible for reviewing the automation rules and reply text you configure. Review them before activation and keep them current. InstaFlow does not decide whether your content is appropriate for a recipient or lawful in your circumstances.</p>
+          </section>
 
-    <h2>4. Meta platform rules</h2>
-    <p>Your use is also governed by Meta's Platform Terms and Instagram's community guidelines. InstaFlow can only act within permissions Meta grants. Actions may fail or be limited because of permissions, app review status, token expiry, the 7-day private-reply window, the 24-hour messaging window, or rate limits. InstaFlow reports those failures instead of hiding them.</p>
+          <section id="meta">
+            <h2>4. Instagram and Meta platform requirements</h2>
+            <p>Connecting Instagram requires authorizing InstaFlow through Meta. The application uses only permissions that Meta grants and may request account, media, comment, or messaging access to provide the features you choose. Your use is also subject to the terms, policies, permissions, technical requirements, and decisions of Meta and Instagram. Those platform terms are separate from these Terms.</p>
+            <p>Meta controls its APIs, access decisions, platform features, delivery, and availability. Meta may change or withdraw APIs, permissions, or account access. InstaFlow cannot expand your permissions or override Meta's decisions. You can revoke access through the connected-app controls provided by Instagram or Meta; disconnecting within InstaFlow removes the stored token and pauses active automations but does not itself revoke authorization at Meta.</p>
+            <p>Automated private replies are limited by Instagram's rules, including the applicable private-reply window and one-reply-per-comment behavior implemented by InstaFlow. Direct replies in existing conversations are limited by the 24-hour messaging window enforced by this application. Meta may apply additional eligibility, review, or rate-limit rules at any time.</p>
+          </section>
 
-    <h2>5. No guarantee of delivery</h2>
-    <p>Instagram may decline or delay a message for reasons outside our control. InstaFlow records the outcome Meta returns. A "sent" status means Meta accepted the request; it is not proof that the recipient read or received it.</p>
+          <section id="content">
+            <h2>5. Your settings and content</h2>
+            <p>You choose the keywords, matching rule, reply text, optional resource link, media, and whether an automation is active. You are responsible for those choices and for the messages submitted through your account. InstaFlow processes the information needed to carry out your settings and record the outcome; its handling of personal information is described in the <a href="/privacy-policy">Privacy Policy</a>.</p>
+            <p>InstaFlow records the outcome returned by Instagram. A “sent” status means Instagram accepted the API request; it does not establish that a recipient viewed, received, or acted on the message.</p>
+          </section>
 
-    <h2>6. Availability and changes</h2>
-    <p>The service is provided on an "as is" and "as available" basis. Features that depend on Meta may change when Meta changes its API. We may update these terms; continued use after an update constitutes acceptance.</p>
+          <section id="limitations">
+            <h2>6. Service limitations and availability</h2>
+            <p>InstaFlow depends on Meta, Supabase, Vercel, network connectivity, configuration, and other services outside its control. Features may be unavailable, delayed, limited, changed, or discontinued. An automation may not run if a webhook is not delivered, an account is disconnected or lacks permission, a token expires, or Meta rejects or limits a request.</p>
+            <p>The application only reports information and results available to it through its APIs and recorded events. It does not verify whether a commenter follows an Instagram account, and it does not guarantee that every eligible comment or message will be processed or delivered.</p>
+            <p>InstaFlow may change, suspend, or discontinue features as needed to maintain the service or respond to changes in Meta's platform. No uptime, support response time, or delivery service level is promised by these terms.</p>
+          </section>
 
-    <h2>7. Limitation of liability</h2>
-    <p>To the maximum extent permitted by law, the operator is not liable for indirect, incidental or consequential damages, or for lost profits, data or goodwill arising from use of the service. Nothing in these terms excludes liability that cannot be excluded by law.</p>
+          <section id="termination">
+            <h2>7. Ending or suspending access</h2>
+            <p>You may stop using InstaFlow at any time. You can disconnect Instagram in Settings; this removes the stored Instagram token and pauses active automations. Disconnecting does not delete your InstaFlow account or all associated records. The current application does not provide a self-service account-deletion control. To request account or data deletion, use the contact placeholder in the Privacy Policy; the deployment operator must replace it with an official contact address.</p>
+            <p>The deployment operator may suspend or end access where reasonably necessary to address misuse, security risks, legal requirements, or changes in Meta's access or platform rules, or may discontinue the deployment. No specific account-suspension workflow or restoration timeframe is promised.</p>
+            <p>When use ends, these terms no longer authorize new use of the service. Provisions that by their nature need to continue, including the terms concerning responsibility, disclaimers, and liability, continue to apply as permitted by law.</p>
+          </section>
 
-    <h2>8. Termination</h2>
-    <p>You may stop using InstaFlow at any time and disconnect your Instagram account. Access may be suspended if these terms or Meta's policies are violated, or if the deployment is not properly configured.</p>
+          <section id="liability">
+            <h2>8. Disclaimers and liability</h2>
+            <p>To the extent permitted by applicable law, InstaFlow is provided “as is” and “as available,” without a promise that it will be uninterrupted, error-free, compatible with every account, or capable of causing Meta to deliver a particular message. Nothing in these terms limits any consumer or other rights that cannot lawfully be limited or excluded.</p>
+            <p>To the extent permitted by law, the operator of this deployment will not be liable for indirect, incidental, special, consequential, exemplary, or punitive loss arising from or related to use of the service, including loss of profits, data, or goodwill. The operator is not responsible for decisions, availability, or actions of Meta or other third-party providers. This section does not exclude liability that applicable law does not allow to be excluded.</p>
+            <p>You remain responsible for your Instagram account, the content and messages you configure or send, and your compliance with Meta's terms and applicable law.</p>
+          </section>
 
-    <h2>9. Contact</h2>
-    <p>Contact the operator of this deployment for questions about these terms.</p>
-  </main>
+          <section id="changes">
+            <h2>9. Changes and contact</h2>
+            <p>These terms may be revised when the service, its deployment, or applicable requirements change. The effective date above identifies the current version. Updated terms will be posted on this page. Where applicable law requires notice or consent for a material change, the operator must provide it. Your continued use after an updated version becomes effective is subject to the revised terms to the extent permitted by law.</p>
+            <div class="legal-note">
+              <p><strong>Questions about these Terms:</strong> contact the operator using the privacy contact listed in the <a href="/privacy-policy">Privacy Policy</a>. The policy currently identifies the missing official support email as a placeholder; the deployment operator must replace it before public use.</p>
+            </div>
+            <p>These terms do not create an affiliation with Meta or replace Meta's terms, policies, or privacy notices.</p>
+          </section>
+
+          <footer class="legal-footer">
+            <span>© InstaFlow · Terms of Service</span>
+            <nav aria-label="Legal documents">
+              <a href="/privacy-policy">Privacy Policy</a>
+              <a href="/terms-of-service" aria-current="page">Terms of Service</a>
+            </nav>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </div>
 </body>
 </html>
