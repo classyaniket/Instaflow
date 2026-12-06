@@ -104,8 +104,8 @@ InstaFlow is an independent product, not affiliated with Meta or Instagram.
 │                               generate-icons.py
 └── tests/                      keyword, validation, crypto, env, webhook endpoint,
                                 webhook subscription, auth, API router, API endpoint,
-                                OAuth callback route, database access and
-                                function-count suites
+                                OAuth callback route, database access, page-load
+                                and function-count suites
 ```
 
 Everything listed in the original specification is present, plus `offline.html`,
@@ -124,7 +124,8 @@ Everything listed in the original specification is present, plus `offline.html`,
 | `scripts/count-functions.js` | Lists the functions Vercel will deploy and fails if the Hobby limit of 12 is exceeded (`npm run functions`). |
 | `scripts/dev-server.js` | Local static + `/api` server so `npm run dev` works without the Vercel CLI. It executes the real handlers — nothing is mocked. |
 | `scripts/generate-icons.py` | Reproducible PNG icon generation (no design tooling needed). |
-| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth) plus routing, endpoint, OAuth callback route, database access and function-count suites. |
+| `tests/page-loads.test.js` | Regression coverage for the four data-loading pages (Home metrics, Automations, Analytics, Instagram account) and the OAuth callback route: request shapes, per-user isolation, range validation and the missing-GRANT failure that produced `Could not load analytics`. |
+| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth) plus routing, endpoint, OAuth callback route, database access, page-load and function-count suites. |
 
 ## Local setup
 
@@ -135,7 +136,7 @@ npm install          # no dependencies; validates package.json
 cp .env.example .env # then fill in values
 npm run dev          # http://localhost:3000 (static + /api via scripts/dev-server.js)
 npm run dev:vercel   # optional: vercel dev, if you have the CLI and a linked project
-npm test             # 160 tests
+npm test             # 176 tests
 npm run check        # static verification
 npm run functions    # Vercel function audit (must stay at 12 or fewer)
 ```
@@ -306,7 +307,7 @@ to that group's `[action].js`, and run `npm run functions` (also part of
 ## Testing
 
 ```bash
-npm test        # 160 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, OAuth callback route, database access, function count
+npm test        # 176 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, OAuth callback route, database access, page loads, function count
 npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan, Vercel function budget
 npm run functions # lists the deployed functions and enforces the 12-function Hobby limit
 ```

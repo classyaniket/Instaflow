@@ -173,6 +173,8 @@ Run these in order and confirm each result:
 | 8 | Comment the keyword from another account | webhook row in `webhook_events`, log status `sent`, notification appears |
 | 9 | Repeat the same comment delivery | status `duplicate`; no second DM |
 | 10 | Inbox | conversations only for real messages; composer disabled outside 24h |
+| 10b | Analytics page, each range (7d / 30d / 90d / all) | real numbers or the "No data for this period" empty state — never `Could not load analytics`. A failure here is the missing `service_role` GRANT: check for a `[db] … public.automation_logs` line in the function log and run `database/migrations/20261206_data_api_grants.sql` |
+| 10c | Home → Performance cards | the same numbers as Analytics for the selected range, plus the automation total |
 | 11 | `GET /api/webhooks/instagram` without the right token | 403 |
 | 12 | POST with a bad `X-Hub-Signature-256` | 401 |
 | 12b | Settings → Webhook delivery | badge **Enabled**; `GET /api/instagram/subscribe-webhooks` returns `complete: true` |
