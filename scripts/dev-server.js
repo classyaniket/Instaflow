@@ -147,6 +147,11 @@ const server = createServer(async (req, res) => {
     return handleApi(req, res, pathname.replace(/\/+$/, ''), url.searchParams);
   }
 
+  // Keep the canonical public policy URL working in local development too.
+  if (pathname.replace(/\/+$/, '') === '/privacy-policy') {
+    return sendFile(res, join(ROOT, 'privacy.html'));
+  }
+
   const candidate = join(ROOT, pathname);
   if (!candidate.startsWith(ROOT)) {
     res.statusCode = 403;
