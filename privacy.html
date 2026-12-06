@@ -48,7 +48,6 @@
     .policy-content code { padding:2px 5px; border-radius:5px; background:var(--color-surface-sunken); font-family:var(--font-mono); font-size:.9em; overflow-wrap:anywhere; }
     .policy-note { margin:18px 0; padding:16px 18px; border:1px solid color-mix(in srgb, var(--color-primary) 24%, var(--color-border)); border-radius:var(--radius-md); background:var(--color-primary-soft); }
     .policy-note p { margin:0; }
-    .policy-placeholder { display:inline-block; padding:4px 7px; border:1px dashed var(--color-warning); border-radius:5px; background:var(--color-warning-soft); color:var(--color-text); font-weight:650; overflow-wrap:anywhere; }
     .policy-footer { display:flex; justify-content:space-between; gap:16px; padding-top:22px; color:var(--color-muted); font-size:var(--text-xs); }
     .policy-footer nav { display:flex; flex-wrap:wrap; gap:8px; }
     .policy-footer a { color:var(--color-muted); }
@@ -176,7 +175,7 @@
             <h2>7. Retention and deletion</h2>
             <p>The application code does not configure an automatic expiry period for profile, automation, message, notification or webhook-event records. These records may remain in the active database while the account and deployment are in use, unless an operator deletes them or a feature removes them. Backup copies and provider operational logs may persist for periods set by the relevant provider and deployment settings.</p>
             <p><strong>Disconnecting Instagram</strong> removes the stored Instagram access token and pauses active automations for that connection. It does not delete your InstaFlow account, automation history, messages, notifications, or all event records. You should also remove InstaFlow from your Instagram/Meta connected-app settings to revoke its access there.</p>
-            <p><strong>Account or data deletion:</strong> the current application has no self-service button to delete an InstaFlow account. Send a deletion request to the deployment operator using the contact placeholder in section 11. After verifying the request, the operator can delete the Supabase Auth account and associated records; server-only webhook-event rows do not automatically cascade from account deletion and must be considered separately. Ask for deletion of the webhook event records associated with your account as part of the request. Any copies retained in provider backups or operational logs may remain until the provider's normal deletion cycle, where applicable.</p>
+            <p><strong>Account or data deletion:</strong> the current application has no self-service button to delete an InstaFlow account. Send a deletion request to the deployment operator using the contact details in section 11. After verifying the request, the operator can delete the Supabase Auth account and associated records; server-only webhook-event rows do not automatically cascade from account deletion and must be considered separately. Ask for deletion of the webhook event records associated with your account as part of the request. Any copies retained in provider backups or operational logs may remain until the provider's normal deletion cycle, where applicable.</p>
           </section>
 
           <section id="rights">
@@ -205,8 +204,8 @@
             <h2>11. Changes and contact</h2>
             <p>This policy may be updated when the application, its deployment, or applicable requirements change. The effective date at the top indicates the latest revision. The operator of this particular deployment is responsible for keeping this policy and the contact information current.</p>
             <div class="policy-note">
-              <p><strong>Privacy and deletion requests:</strong> <span class="policy-placeholder">[SUPPORT EMAIL — replace with the deployment operator’s official privacy contact]</span></p>
-              <p style="margin-top:8px">This is an intentional placeholder because the repository does not identify an official support or privacy email. The deployment operator must replace it with a monitored contact address before relying on this policy for a public service. Do not send passwords or access tokens in a request.</p>
+              <p><strong>Privacy and deletion requests:</strong> <a href="mailto:mrtau52@gmail.com">mrtau52@gmail.com</a></p>
+              <p style="margin-top:8px">Do not send passwords or access tokens in a request.</p>
             </div>
             <p>For questions about information collected by Meta or Instagram directly, use the privacy controls and help resources provided by Meta.</p>
           </section>
