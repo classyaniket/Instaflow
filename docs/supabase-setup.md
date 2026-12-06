@@ -32,16 +32,45 @@ Supabase Dashboard → **SQL Editor** → **New query** → paste → **Run**.
 
 1. **`database/schema.sql`** — extensions, tables, constraints, `updated_at`
    triggers, new-user profile trigger, RLS *enablement*.
-2. **`database/policies.sql`** — RLS policies and column-level grants. The encrypted
-   token column is revoked from `authenticated`.
+2. **`database/policies.sql`** — RLS policies, column-level grants and the explicit
+   Data API grants for `service_role`. The encrypted token column is revoked from
+   `authenticated`.
 3. **`database/indexes.sql`** — query indexes plus the partial unique index that
    enforces one private reply per comment.
-4. **`database/seed.sql`** — **development only**, and only after you have a user and
+4. **`database/migrations/*.sql`** — every file, oldest first, when the project
+   already exists. `20261205_instagram_api_mode.sql` adds the Unified Login
+   column; `20261206_data_api_grants.sql` is the one to run if the logs show
+   `permission denied for table …` or `Could not count records.` (see below).
+5. **`database/seed.sql`** — **development only**, and only after you have a user and
    a connected account. It inserts two inactive draft automations with placeholder
    media ids. Never run it against production.
 
-Each script is idempotent (`if not exists`, `drop policy if exists`), so re-running
-after an update is safe.
+Each script is idempotent (`if not exists`, `drop policy if exists`, `grant` /
+`revoke`), so re-running after an update is safe.
+
+### Data API grants (required since Supabase stopped granting them automatically)
+
+Since **2026-10-30** a table created in `public` grants nothing to `anon`,
+`authenticated` or `service_role` (new projects since 2026-05-30, existing
+projects since 2026-10-30). Grants decide whether a role can reach a table at
+all; the RLS policies still decide which rows it sees. On such a project every
+serverless function fails with `permission denied for table …` even though it
+uses the secret key — `service_role` bypasses RLS, not a missing GRANT — and the
+browser cannot read its own `profiles` row.
+
+`database/migrations/20261206_data_api_grants.sql` (already included in
+`policies.sql` for fresh installs) grants:
+
+| Role | Tables | Privileges | Row access |
+| --- | --- | --- | --- |
+| `service_role` | `instagram_accounts`, `automations`, `automation_logs`, `conversations`, `messages`, `notifications`, `webhook_events` | select, insert, update, delete | bypasses RLS; every query in `api/` is scoped by the verified user id or a verified webhook association |
+| `authenticated` | `profiles` | select, insert, update | RLS: `auth.uid() = id` only |
+| `anon` | — | none | — |
+
+`instagram_accounts.access_token_encrypted` stays revoked from `authenticated`,
+and RLS remains enabled and forced on every table. The migration runs in one
+transaction, verifies the result and rolls back if a privilege is still missing
+or if the token column became readable.
 
 ### What gets created
 
@@ -79,6 +108,22 @@ order by grantee, column_name;
 ```
 
 `authenticated` must **not** appear for `access_token_encrypted`.
+
+Confirm the server role can reach every table it uses:
+
+```sql
+select table_name, privilege_type
+from information_schema.role_table_grants
+where grantee = 'service_role'
+  and table_schema = 'public'
+order by table_name, privilege_type;
+```
+
+`instagram_accounts`, `automations`, `automation_logs`, `conversations`,
+`messages`, `notifications` and `webhook_events` must each list `SELECT`,
+`INSERT`, `UPDATE` and `DELETE`. An empty result means
+`database/migrations/20261206_data_api_grants.sql` has not been run, and every
+API call will fail with `permission denied for table …`.
 
 A negative test from the browser console (signed in) should fail:
 
@@ -127,10 +172,14 @@ on conflict (id) do nothing;
 
 - `SUPABASE_SECRET_KEY` (the secret / `service_role` key) bypasses RLS. It is used
   only in `api/_lib/supabase.js`, and every query there is scoped by a verified user
-  id or a verified webhook association.
+  id or a verified webhook association. It still needs the table grants described
+  above — a secret key does not bypass a missing GRANT.
 - Never add an RLS policy for `webhook_events`; it is intentionally inaccessible.
 - Column-level grants (`grant select (...)` / `revoke all`) are what keep the
   encrypted token out of browser reach — do not replace them with table-wide grants.
+- When a new table is added for the server, add it to the `service_role` grant in
+  `database/policies.sql` and `database/migrations/20261206_data_api_grants.sql`.
+  `tests/database-access.test.js` fails if a table used by `api/` is not granted.
 - Enable **Point-in-time recovery** and database backups on paid plans for
   production use.
 - Rotating `SUPABASE_SECRET_KEY` requires updating Vercel and redeploying.

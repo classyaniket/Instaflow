@@ -182,6 +182,63 @@ DevTools → Application → Clear site data, or post `CLEAR_CACHES` to the work
 
 ## Deployment
 
+### Connecting Instagram ends on Vercel's 404 page (NOT_FOUND)
+
+The OAuth callback **works**: it is served by `api/auth/[action].js` and answers
+every outcome with a redirect to `/settings?instagram=…`. The 404 is usually the
+page it redirects to. Check in this order:
+
+1. `GET /settings`. A Vercel `NOT_FOUND` page here means the rewrite in
+   `vercel.json` still points at a file that is not in the build output — see the
+   next section. This was the production cause.
+2. `GET /api/auth/instagram-callback` with **no query string**, without following
+   redirects. Expected: `302` to `/settings?instagram=error&reason=bad_request`.
+   - `302` → the function ran; the problem is after the redirect.
+   - JSON `{"ok":false,"error":{"code":"NOT_FOUND","message":"Unknown auth
+     endpoint."}}` → the function ran but did not recognise the action. The URL
+     must be exactly the registered one: `/api/auth/instagram-callback`, no
+     `.js`, no trailing slash (both forms are redirected with a 308).
+   - Vercel's HTML 404 page → no function ran. Vercel → Deployments →
+     **Functions** must list `api/auth/[action]`; redeploy the current `main`.
+3. `GET /api/auth/unknown-action-probe` must return the router's JSON 404. That
+   proves the dynamic `auth` route is deployed even when step 2 is inconclusive.
+
+### `/settings`, `/home`, `/privacy-policy` … show Vercel's 404 page
+
+The SPA and legal aliases are `rewrites` in `vercel.json`. With
+`"cleanUrls": true` the build output contains no `.html` files, so a destination
+that keeps the extension (`/index.html`, `/privacy.html`) matches nothing and the
+request falls through to the 404 page. Vercel's rule: with `cleanUrls` enabled,
+do not include the file extension in the source or destination of a rewrite.
+
+Use `/` for the app shell (`/index` and `/index.html` are redirected to `/`
+before the filesystem is consulted, so they would drop the page path from the
+address bar), `/privacy` and `/terms`. `npm run check` rejects a rewrite
+destination that ends in `.html` or is `/index` while `cleanUrls` is on.
+
+### `DatabaseError: permission denied for table <name>` / `Could not count records.`
+
+The functions authenticate to Supabase with `SUPABASE_SECRET_KEY`, which is the
+`service_role` key. That role bypasses Row Level Security but **not** a missing
+GRANT, and since 2026-10-30 Supabase no longer grants Data API privileges on new
+`public` tables to `anon`, `authenticated` or `service_role`. `database/schema.sql`
+creates the tables and `database/policies.sql` only revoked from `anon` and
+`authenticated`, so `service_role` had nothing and PostgREST answered 42501
+before any policy was evaluated. `count()` sends a HEAD request and used to hide
+the reason behind a fixed "Could not count records."; it now reports the real
+failure and logs one line naming the table:
+
+```text
+[db] HEAD on public.automations was refused (HTTP 403): ... service_role needs the privilege on public.automations; run database/migrations/20261206_data_api_grants.sql.
+```
+
+Fix: run `database/migrations/20261206_data_api_grants.sql` in the Supabase SQL
+Editor (idempotent; it verifies the result and rolls back if anything is still
+missing). The same migration restores the browser's `authenticated` access to
+its own `profiles` row, which the same Supabase change removed. It does not grant
+`anon` anything, keeps RLS enabled and forced, and never makes
+`instagram_accounts.access_token_encrypted` readable by a browser client.
+
 ### "No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan"
 
 Vercel turns every file under `api/` into its own function, except paths with a
@@ -205,7 +262,9 @@ upgrade to Pro to work around the limit; keep the total at 12 or fewer.
 ### `/api/<group>/<unknown>` returns 404 `NOT_FOUND`
 
 Expected. The group routers only run allow-listed actions
-(`api/_lib/router.js`); anything else is refused before a handler is loaded.
+(`api/_lib/router.js`); anything else is refused before a handler is loaded. The
+response is JSON (`{"ok":false,"error":{"code":"NOT_FOUND",…}}`); Vercel's HTML
+404 page for the same path means the function itself is not deployed.
 
 ## Local development
 

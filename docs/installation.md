@@ -42,8 +42,11 @@ Follow `docs/supabase-setup.md`:
 2. run `database/schema.sql`,
 3. run `database/policies.sql`,
 4. run `database/indexes.sql`,
-5. configure Auth URL settings,
-6. copy the three Supabase values.
+5. run every file in `database/migrations/` (oldest first) — on an existing
+   project `20261206_data_api_grants.sql` is what prevents
+   `permission denied for table …` from the serverless functions,
+6. configure Auth URL settings,
+7. copy the three Supabase values.
 
 ## 4. Create the Meta app
 
@@ -143,7 +146,7 @@ api/            6 serverless functions (Node ESM): config, auth/[action],
                 webhooks/instagram + _lib shared modules and handlers
 assets/         icons, logo, images
 css/            16 stylesheets (tokens, layout, components, pages, themes)
-database/       schema.sql, policies.sql, indexes.sql, seed.sql
+database/       schema.sql, policies.sql, indexes.sql, seed.sql, migrations/
 docs/           installation, environment, Instagram, Supabase, deployment, troubleshooting
 js/             browser ES modules: core, components, pages
 scripts/        icon generator, project verification, function audit, dev server

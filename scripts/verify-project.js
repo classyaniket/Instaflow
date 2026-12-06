@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditFunctions } from './lib/vercel-functions.js';
+import { auditFunctions, routeMatches } from './lib/vercel-functions.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const problems = [];
@@ -284,9 +284,43 @@ for (const path of ['/home', '/reels', '/automations', '/inbox', '/analytics', '
   }
 }
 
+// With cleanUrls the build output has no `.html` files, so a rewrite whose
+// destination keeps the extension finds nothing and falls through to Vercel's
+// 404 page. Vercel's docs: "do not include the file extension in the source or
+// destination path" when cleanUrls is true. This is what made /settings (the
+// page the OAuth callback redirects to), /home and /privacy-policy return
+// Vercel's NOT_FOUND in production.
+if (vercel.cleanUrls) {
+  for (const rewrite of vercel.rewrites || []) {
+    const destination = rewrite.destination || '';
+    if (/\.html$/i.test(destination)) {
+      fail(`vercel.json rewrite ${rewrite.source} -> ${destination} keeps the .html extension while cleanUrls is true; it will 404 in production`);
+    }
+    // /index and /index.html are redirected to / before the filesystem is
+    // consulted, so the app shell must be requested as /.
+    if (/^\/index(\.html)?\/?$/.test(destination)) {
+      fail(`vercel.json rewrite ${rewrite.source} -> ${destination} targets /index, which cleanUrls redirects to /; use / as the destination`);
+    }
+  }
+}
+
+// The OAuth callback redirects to /settings after every outcome, so that path
+// must serve the app shell.
+const settingsRewrite = (vercel.rewrites || []).find((rewrite) => rewrite.source === '/settings');
+if (!settingsRewrite || settingsRewrite.destination !== '/') {
+  fail('vercel.json must rewrite /settings to / so the OAuth callback redirect lands on the app shell');
+}
+
 /* ------------------- 8b. Vercel Hobby function budget ------------------- */
 
 const audit = auditFunctions(ROOT);
+
+// The registered Meta redirect URI must be served by exactly one function.
+const CALLBACK_ROUTE = '/api/auth/instagram-callback';
+const callbackServers = audit.functions.filter((fn) => routeMatches(fn.route, CALLBACK_ROUTE));
+if (callbackServers.length !== 1) {
+  fail(`expected exactly one function to serve ${CALLBACK_ROUTE}, found ${callbackServers.length}`);
+}
 if (!audit.withinLimit) {
   fail(`${audit.count} Serverless Functions in api/ exceeds the Vercel Hobby limit of ${audit.limit}`);
 }

@@ -96,14 +96,16 @@ InstaFlow is an independent product, not affiliated with Meta or Instagram.
 │   └── _lib/                   env, http, crypto, supabase, meta, auth, router,
 │                               validation, keywords, rate-limit, notifications,
 │                               webhook-processor + handlers/<group>/<action>
-├── database/                   schema.sql, policies.sql, indexes.sql, seed.sql
+├── database/                   schema.sql, policies.sql, indexes.sql, seed.sql,
+│                               migrations/
 ├── docs/                       installation, environment-variables, instagram-setup,
 │                               supabase-setup, deployment, troubleshooting
 ├── scripts/                    verify-project.js, count-functions.js, dev-server.js,
 │                               generate-icons.py
 └── tests/                      keyword, validation, crypto, env, webhook endpoint,
-                                webhook subscription, auth, API router, API endpoint
-                                and function-count suites
+                                webhook subscription, auth, API router, API endpoint,
+                                OAuth callback route, database access and
+                                function-count suites
 ```
 
 Everything listed in the original specification is present, plus `offline.html`,
@@ -117,11 +119,12 @@ Everything listed in the original specification is present, plus `offline.html`,
 | `api/_lib/handlers/<group>/<action>.js` | The endpoint handlers themselves. Each group is served by one dynamic function file, `api/<group>/[action].js`, so the project deploys 6 functions instead of 17 while every URL stays the same. |
 | `api/config.js` | Public runtime config so secrets are never inlined into static JS and no build step is needed. |
 | `offline.html` | Service-worker offline fallback required by the PWA requirement. |
-| `scripts/verify-project.js` | Automated verification of the 88 files, imports, secrets, env hygiene and the Vercel function budget. |
+| `database/migrations/20261206_data_api_grants.sql` | Grants the Data API privileges Supabase no longer grants automatically (server-side `service_role` access, browser `profiles` access). Required on a project created after 2026-10-30; idempotent everywhere. |
+| `scripts/verify-project.js` | Automated verification of required files, imports, secrets, env hygiene, rewrite destinations and the Vercel function budget. |
 | `scripts/count-functions.js` | Lists the functions Vercel will deploy and fails if the Hobby limit of 12 is exceeded (`npm run functions`). |
 | `scripts/dev-server.js` | Local static + `/api` server so `npm run dev` works without the Vercel CLI. It executes the real handlers — nothing is mocked. |
 | `scripts/generate-icons.py` | Reproducible PNG icon generation (no design tooling needed). |
-| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth) plus routing, endpoint and function-count suites. |
+| `tests/*` | The required test coverage (matching, validation, crypto, webhook, auth) plus routing, endpoint, OAuth callback route, database access and function-count suites. |
 
 ## Local setup
 
@@ -132,7 +135,7 @@ npm install          # no dependencies; validates package.json
 cp .env.example .env # then fill in values
 npm run dev          # http://localhost:3000 (static + /api via scripts/dev-server.js)
 npm run dev:vercel   # optional: vercel dev, if you have the CLI and a linked project
-npm test             # 121 tests
+npm test             # 160 tests
 npm run check        # static verification
 npm run functions    # Vercel function audit (must stay at 12 or fewer)
 ```
@@ -258,6 +261,14 @@ the matching handler in `api/_lib/handlers/<group>/` through an allow-list
 (`api/_lib/router.js`). No URL changed, so `META_REDIRECT_URI`, the Meta webhook
 URL and the browser client keep working as they are.
 
+`/api/auth/instagram-callback` is the redirect URI registered with Meta, and the
+handler answers every outcome with a redirect to `/settings`. That page is a
+`vercel.json` rewrite, so its destination has to exist in the build output:
+with `cleanUrls: true` a destination that keeps `.html` (`/index.html`) matches
+nothing and the browser lands on Vercel's 404 page. Rewrites therefore target
+`/` (the clean URL of `index.html`), `/privacy` and `/terms`.
+`npm run check` fails on a `.html` or `/index` destination.
+
 When you add an endpoint, put the handler in `api/_lib/handlers/<group>/`, add it
 to that group's `[action].js`, and run `npm run functions` (also part of
 `npm test` and `npm run check`) to confirm the total is still 12 or fewer.
@@ -295,7 +306,7 @@ to that group's `[action].js`, and run `npm run functions` (also part of
 ## Testing
 
 ```bash
-npm test        # 121 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, function count
+npm test        # 160 tests: keyword matching, validation, crypto, env, webhook endpoint + subscription, auth, API routing, every endpoint, OAuth callback route, database access, function count
 npm run check   # required files, JS syntax, imports, HTML refs, env hygiene, secret scan, Vercel function budget
 npm run functions # lists the deployed functions and enforces the 12-function Hobby limit
 ```

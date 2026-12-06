@@ -9,21 +9,21 @@
     }
   },
   "rewrites": [
-    { "source": "/privacy-policy", "destination": "/privacy.html" },
-    { "source": "/terms-of-service", "destination": "/terms.html" },
-    { "source": "/home", "destination": "/index.html" },
-    { "source": "/reels", "destination": "/index.html" },
-    { "source": "/automations", "destination": "/index.html" },
-    { "source": "/automations/new", "destination": "/index.html" },
-    { "source": "/automations/:id/edit", "destination": "/index.html" },
-    { "source": "/automations/:id", "destination": "/index.html" },
-    { "source": "/inbox", "destination": "/index.html" },
-    { "source": "/inbox/:id", "destination": "/index.html" },
-    { "source": "/analytics", "destination": "/index.html" },
-    { "source": "/profile", "destination": "/index.html" },
-    { "source": "/notifications", "destination": "/index.html" },
-    { "source": "/search", "destination": "/index.html" },
-    { "source": "/settings", "destination": "/index.html" }
+    { "source": "/privacy-policy", "destination": "/privacy" },
+    { "source": "/terms-of-service", "destination": "/terms" },
+    { "source": "/home", "destination": "/" },
+    { "source": "/reels", "destination": "/" },
+    { "source": "/automations", "destination": "/" },
+    { "source": "/automations/new", "destination": "/" },
+    { "source": "/automations/:id/edit", "destination": "/" },
+    { "source": "/automations/:id", "destination": "/" },
+    { "source": "/inbox", "destination": "/" },
+    { "source": "/inbox/:id", "destination": "/" },
+    { "source": "/analytics", "destination": "/" },
+    { "source": "/profile", "destination": "/" },
+    { "source": "/notifications", "destination": "/" },
+    { "source": "/search", "destination": "/" },
+    { "source": "/settings", "destination": "/" }
   ],
   "headers": [
     {
