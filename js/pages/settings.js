@@ -327,7 +327,7 @@ export default async function renderSettings({ root, query = {} }) {
           <div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">Disconnect and delete credentials</div>
-              <div class="settings-row-sub">Removes the encrypted Instagram token and pauses automations. Read the <a class="link" href="/privacy.html">privacy policy</a>.</div>
+              <div class="settings-row-sub">Removes the encrypted Instagram token and pauses automations. Read the <a class="link" href="/privacy-policy">privacy policy</a>.</div>
             </div>
             <div class="settings-row-control">
               <button class="btn btn-danger-soft btn-sm" type="button" data-disconnect>Disconnect Instagram</button>
@@ -350,8 +350,8 @@ export default async function renderSettings({ root, query = {} }) {
             <div class="settings-row-main">
               <div class="settings-row-title">Legal &amp; help</div>
               <div class="settings-row-sub">
-                <a class="link" href="/terms.html">Terms of service</a> ·
-                <a class="link" href="/privacy.html">Privacy policy</a>
+                <a class="link" href="/terms-of-service">Terms of service</a> ·
+                <a class="link" href="/privacy-policy">Privacy policy</a>
               </div>
             </div>
           </div>
