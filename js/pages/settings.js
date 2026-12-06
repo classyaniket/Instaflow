@@ -350,7 +350,7 @@ export default async function renderSettings({ root, query = {} }) {
             <div class="settings-row-main">
               <div class="settings-row-title">Legal &amp; help</div>
               <div class="settings-row-sub">
-                <a class="link" href="/terms.html">Terms of service</a> ·
+                <a class="link" href="/terms-of-service">Terms of service</a> ·
                 <a class="link" href="/privacy-policy">Privacy policy</a>
               </div>
             </div>

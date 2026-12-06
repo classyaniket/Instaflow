@@ -148,9 +148,9 @@ const server = createServer(async (req, res) => {
   }
 
   // Keep the canonical public policy URL working in local development too.
-  if (pathname.replace(/\/+$/, '') === '/privacy-policy') {
-    return sendFile(res, join(ROOT, 'privacy.html'));
-  }
+  const publicPath = pathname.replace(/\/+$/, '');
+  if (publicPath === '/privacy-policy') return sendFile(res, join(ROOT, 'privacy.html'));
+  if (publicPath === '/terms-of-service') return sendFile(res, join(ROOT, 'terms.html'));
 
   const candidate = join(ROOT, pathname);
   if (!candidate.startsWith(ROOT)) {
