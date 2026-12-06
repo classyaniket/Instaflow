@@ -85,6 +85,26 @@ do not own requires App Review.
 - Check the error banner — Instagram errors are surfaced verbatim
   (e.g. rate limit `#4`, or `#100` parameter messages).
 
+### Analytics shows `Could not load analytics` / Home shows `Could not load metrics`
+
+Both pages read the same endpoint, so they fail together. Trace it in this order:
+
+| Step | What to check |
+| --- | --- |
+| 1. Browser | `js/pages/analytics.js` calls `getAnalytics(range)` → `js/api-client.js` → **one** request: `GET /api/analytics/overview?range=7d\|30d\|90d\|all`. Home (`js/pages/home.js`) adds `GET /api/automations/list?limit=1`. |
+| 2. Status | `401` → the session expired; the client redirects to the login page. `429` → rate limit (60 analytics requests per user per minute). `400` → the range is not one of the four supported values. `500` → the database refused a query; read the function log (step 3). |
+| 3. Function log | `api/analytics/overview.js` first resolves the caller with `requireUser()` (Supabase Auth), then runs 10 PostgREST queries — `select` + 5 exact counts on `automation_logs`, 2 counts on `automations`, the automation names, and one `instagram_accounts` row — all filtered by the id from the access token. A log line starting with `[db] ` names the table and the fix. |
+| 4. Database | `[db] … permission denied for table …` (SQLSTATE `42501`) means `service_role` has no GRANT — see the next section. Any other `[db]` line is the real PostgREST message. |
+
+A `200` with zeros is not an error: it means nothing was recorded in that
+window (and the page renders the empty state when there are no automations
+either). Analytics only ever shows rows this app recorded for the signed-in
+user; it never estimates and never reads another account's rows.
+
+If the page reports `Could not load analytics` with a retry button, retrying is
+safe — the request is read-only. If it keeps failing, the `[db]` log line is the
+answer.
+
 ### Webhook never fires
 
 1. Meta app must be **Live** (Development mode only delivers to accounts with a role).
@@ -238,6 +258,11 @@ missing). The same migration restores the browser's `authenticated` access to
 its own `profiles` row, which the same Supabase change removed. It does not grant
 `anon` anything, keeps RLS enabled and forced, and never makes
 `instagram_accounts.access_token_encrypted` readable by a browser client.
+
+This is the failure behind `Could not load analytics` on the Analytics page and
+`Could not load metrics` on Home: `automation_logs` is the first table those
+pages count, and its count was the first query to be refused. One migration
+fixes every endpoint at once; no code change and no policy change is needed.
 
 ### "No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan"
 

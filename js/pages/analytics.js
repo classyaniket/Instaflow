@@ -1,4 +1,14 @@
-/** Analytics: InstaFlow-recorded activity only, clearly labelled as such. */
+/**
+ * Analytics: InstaFlow-recorded activity only, clearly labelled as such.
+ *
+ * The page asks for one thing: `GET /api/analytics/overview?range=…`. Every
+ * number it shows comes back from that endpoint, which aggregates rows the
+ * caller owns — nothing is estimated or invented in the browser.
+ *
+ * A failed load must stay recoverable: the range switch keeps working after an
+ * error (or an empty result), and the error panel offers a retry with the real
+ * reason instead of a dead end.
+ */
 
 import { getAnalytics } from '../instagram.js';
 import { esc, icon, formatNumber, dayLabel, formatDate } from '../utilities.js';
@@ -47,8 +57,17 @@ function chart(series) {
   </div>`;
 }
 
+function rangeSwitch(active) {
+  return `<div class="range-switch" role="group" aria-label="Date range">
+    ${Object.entries(RANGES)
+      .map(([key, label]) => `<button type="button" data-range="${key}" aria-pressed="${key === active}">${esc(label)}</button>`)
+      .join('')}
+  </div>`;
+}
+
 export default async function renderAnalytics({ root }) {
   let range = '30d';
+  let loading = false;
 
   root.innerHTML = `<div class="page">
     <div class="page-header">
@@ -56,19 +75,30 @@ export default async function renderAnalytics({ root }) {
         <h1 class="page-title">Analytics</h1>
         <p class="page-description">Activity recorded by InstaFlow. These are automation metrics, not Instagram's own account analytics.</p>
       </div>
-      <div class="range-switch" role="group" aria-label="Date range">
-        ${Object.entries(RANGES)
-          .map(([key, label]) => `<button type="button" data-range="${key}" aria-pressed="${key === range}">${esc(label)}</button>`)
-          .join('')}
-      </div>
+      <div id="analytics-ranges">${rangeSwitch(range)}</div>
     </div>
-    <div id="analytics-host">${skeletonCards(4, 116)}</div>
+    <div id="analytics-host" aria-live="polite">${skeletonCards(4, 116)}</div>
   </div>`;
 
   const host = root.querySelector('#analytics-host');
+  const rangeHost = root.querySelector('#analytics-ranges');
+
+  function paintRange() {
+    // The switch lives in the page header, outside the host that each load
+    // replaces. Paint it from state so it is never out of step with the data.
+    rangeHost.innerHTML = rangeSwitch(range);
+    rangeHost.querySelectorAll('[data-range]').forEach((button) => {
+      button.disabled = loading;
+    });
+  }
 
   async function load() {
+    if (loading) return;
+    loading = true;
+    paintRange();
+    host.setAttribute('aria-busy', 'true');
     host.innerHTML = skeletonCards(4, 116);
+
     try {
       const data = await getAnalytics(range);
       const { totals, previous, series, perAutomation } = data;
@@ -109,7 +139,7 @@ export default async function renderAnalytics({ root }) {
           <div class="chart-header">
             <div>
               <h2 class="card-title">Replies over time</h2>
-              <p class="text-xs text-muted">${esc(RANGES[range])}${
+              <p class="text-xs text-muted">${esc(RANGES[range] || range)}${
                 data.since ? ` · since ${esc(formatDate(data.since))}` : ''
               }</p>
             </div>
@@ -151,21 +181,43 @@ export default async function renderAnalytics({ root }) {
 
         <p class="helper-text">${esc(data.disclaimer)}</p>
       </div>`;
-
-      host.querySelectorAll('[data-range]').forEach((button) => {
-        button.addEventListener('click', () => {
-          range = button.dataset.range;
-          host.querySelectorAll('[data-range]').forEach((node) => {
-            node.setAttribute('aria-pressed', String(node === button));
-          });
-          load();
-        });
-      });
     } catch (error) {
-      host.innerHTML = `<div class="alert alert-danger"><div><div class="alert-title">Could not load analytics</div>
-        <div>${esc(error.message)}</div></div></div>`;
+      const code = error?.code && error.code !== 'API_ERROR' ? ` (${esc(error.code)})` : '';
+      host.innerHTML = `<div class="alert alert-danger" role="alert">
+        <div>
+          <div class="alert-title">Could not load analytics</div>
+          <div>${esc(error?.message || 'The request did not complete.')}${code}</div>
+          <div class="text-xs" style="margin-top:var(--space-2)">
+            Your data is untouched — this only affects the numbers on this page.
+          </div>
+        </div>
+        <button class="btn btn-secondary btn-sm" type="button" data-retry style="margin-left:auto;flex-shrink:0">${icon('refresh', { size: 15 })} Try again</button>
+      </div>`;
+    } finally {
+      loading = false;
+      host.removeAttribute('aria-busy');
+      paintRange();
     }
   }
 
+  // One delegated listener on the page root: the range switch stays in the
+  // header (it is not re-rendered with the data host) and the retry button
+  // appears only after a failure, so nothing has to be re-wired per render.
+  const onClick = (event) => {
+    const rangeButton = event.target.closest('[data-range]');
+    if (rangeButton && root.contains(rangeButton)) {
+      const next = rangeButton.dataset.range;
+      if (!next || next === range) return;
+      range = next;
+      paintRange();
+      load();
+      return;
+    }
+    if (event.target.closest('[data-retry]')) load();
+  };
+  root.addEventListener('click', onClick);
+
   await load();
+
+  return () => root.removeEventListener('click', onClick);
 }
