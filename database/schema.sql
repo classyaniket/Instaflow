@@ -59,6 +59,7 @@ create table if not exists public.instagram_accounts (
   followers_count        bigint not null default 0 check (followers_count >= 0),
   media_count            bigint not null default 0 check (media_count >= 0),
   access_token_encrypted text,
+  api_mode               text not null default 'instagram' check (api_mode in ('instagram', 'unified')),
   token_expires_at       timestamptz,
   scopes                 text[] not null default '{}',
   status                 text not null default 'connected'
@@ -74,6 +75,10 @@ create table if not exists public.instagram_accounts (
   updated_at             timestamptz not null default now(),
   constraint instagram_accounts_ig_user_id_key unique (ig_user_id)
 );
+
+-- Apply this schema upgrade before deploying code that reads api_mode.
+alter table public.instagram_accounts
+  add column if not exists api_mode text not null default 'instagram' check (api_mode in ('instagram', 'unified'));
 
 -- Idempotent upgrade for databases created before webhook tracking was added.
 alter table public.instagram_accounts

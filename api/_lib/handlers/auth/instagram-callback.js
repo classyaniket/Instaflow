@@ -9,15 +9,19 @@
  * the public URL is unchanged.
  */
 
-import { createHandler, parseCookies, sendError, ApiError, badRequest } from '../../http.js';
+import { createHandler, parseCookies, serializeCookie, sendError, ApiError, badRequest } from '../../http.js';
 import { verifySignedState, encryptSecret } from '../../crypto.js';
 import {
+  oauthConfigBinding,
   exchangeCodeForToken,
+  exchangeUnifiedCode,
+  inspectUnifiedToken,
+  discoverUnifiedAccount,
   exchangeForLongLivedToken,
   getProfile,
   enableWebhookSubscriptions,
 } from '../../meta.js';
-import { getEnv } from '../../env.js';
+import { getEnv, scopesForMode } from '../../env.js';
 import { selectOne, insert, update } from '../../supabase.js';
 import { enforceRateLimit } from '../../rate-limit.js';
 import { createNotification, NOTIFICATION_TYPES } from '../../notifications.js';
@@ -41,14 +45,9 @@ export default createHandler({
       const url = new URL(req.url, getEnv().baseUrl);
       const query = url.searchParams;
 
-      if (query.get('error')) {
-        const reason = query.get('error_reason') || query.get('error') || 'access_denied';
-        return redirect(res, '/settings', { instagram: 'error', reason: String(reason).slice(0, 80) });
-      }
-
       const code = query.get('code');
       const state = query.get('state');
-      if (!code || !state) throw badRequest('Missing OAuth code or state.');
+      if (!state) throw badRequest('Missing OAuth state.');
 
       enforceRateLimit(req, { max: 20, windowSeconds: 60 });
 
@@ -62,18 +61,41 @@ export default createHandler({
         throw new ApiError(400, 'INVALID_STATE', 'The sign-in attempt expired. Please connect again.');
       }
 
-      res.setHeader('Set-Cookie', `${STATE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+      const mode = payload.mode || 'instagram';
+      if (!['instagram', 'unified'].includes(mode) || mode !== getEnv().meta.loginMode ||
+          (payload.binding && payload.binding !== oauthConfigBinding()) || (mode === 'unified' && !payload.binding)) {
+        throw new ApiError(400, 'INVALID_STATE', 'OAuth configuration changed. Please connect again.');
+      }
+      res.setHeader('Set-Cookie', serializeCookie(STATE_COOKIE, '', {
+        path: '/', maxAge: 0, httpOnly: true, sameSite: 'Lax',
+        secure: new URL(getEnv().meta.redirectUri).protocol === 'https:',
+      }));
+      if (query.get('error')) return redirect(res, '/settings', { instagram: 'error', reason: 'access_denied' });
+      if (!code) throw badRequest('Missing OAuth code.');
 
       // Exchange the one-time code server-side (the app secret never leaves the server).
-      const shortLived = await exchangeCodeForToken(code);
-      const longLived = await exchangeForLongLivedToken(shortLived.accessToken);
-      const profile = await getProfile(longLived.accessToken);
+      let token, expiresAt, permissions, profile;
+      if (mode === 'unified') {
+        token = await exchangeUnifiedCode(code);
+        const grant = await inspectUnifiedToken(token);
+        expiresAt = grant.expiresAt;
+        permissions = grant.permissions;
+        const igUserId = await discoverUnifiedAccount(token);
+        profile = await getProfile(token, { mode, igUserId });
+        if (profile.igUserId !== igUserId) throw new ApiError(502, 'META_PROFILE_FAILED', 'Instagram returned a mismatched account.');
+      } else {
+        const shortLived = await exchangeCodeForToken(code);
+        const longLived = await exchangeForLongLivedToken(shortLived.accessToken);
+        token = longLived.accessToken;
+        expiresAt = new Date(Date.now() + longLived.expiresIn * 1000).toISOString();
+        permissions = shortLived.permissions.length ? shortLived.permissions : scopesForMode(mode);
+        profile = await getProfile(token);
+      }
 
       if (!profile.igUserId) {
         throw new ApiError(502, 'META_PROFILE_FAILED', 'Instagram did not return a profile for this account.');
       }
 
-      const expiresAt = new Date(Date.now() + longLived.expiresIn * 1000).toISOString();
       const existing = await selectOne('instagram_accounts', {
         ig_user_id: `eq.${profile.igUserId}`,
         select: 'id,user_id',
@@ -103,9 +125,10 @@ export default createHandler({
         profile_picture_url: profile.profilePictureUrl || null,
         followers_count: profile.followersCount,
         media_count: profile.mediaCount,
-        access_token_encrypted: encryptSecret(longLived.accessToken),
+        access_token_encrypted: encryptSecret(token),
+        api_mode: mode,
         token_expires_at: expiresAt,
-        scopes: shortLived.permissions.length ? shortLived.permissions : getEnv().scopes,
+        scopes: permissions,
         status: 'connected',
         last_error: null,
         last_refreshed_at: new Date().toISOString(),
@@ -124,7 +147,7 @@ export default createHandler({
       // events are not delivered for this account. A failure must not break the
       // connection — it is stored and surfaced with a retry button in Settings.
       try {
-        await enableWebhookSubscriptions(longLived.accessToken, profile.igUserId);
+        await enableWebhookSubscriptions(token, profile.igUserId, undefined, mode);
         await update(
           'instagram_accounts',
           { id: `eq.${accountRow.id}` },
@@ -132,7 +155,7 @@ export default createHandler({
         );
       } catch (webhookError) {
         const reason = webhookError.userMessage || 'Instagram did not confirm webhook notifications.';
-        console.warn('[oauth] webhook subscription failed:', webhookError.name, webhookError.message);
+        console.warn('[oauth] webhook subscription failed:', webhookError.name, webhookError.code || 'UNKNOWN');
         await update(
           'instagram_accounts',
           { id: `eq.${accountRow.id}` },
@@ -157,7 +180,7 @@ export default createHandler({
 
       // Warn when Instagram did not grant every permission the product needs.
       const granted = new Set(record.scopes);
-      const missingScopes = getEnv().scopes.filter((scope) => !granted.has(scope));
+      const missingScopes = scopesForMode(mode).filter((scope) => !granted.has(scope));
       if (missingScopes.length) {
         await createNotification(payload.uid, {
           type: NOTIFICATION_TYPES.permissionIssue,
@@ -176,8 +199,8 @@ export default createHandler({
           reason: (error.code || 'OAUTH_FAILED').toLowerCase(),
         });
       }
-      console.error('[oauth] callback failed:', error.name, error.message);
-      return sendError(res, error);
+      console.error('[oauth] callback failed:', error.name, error.code || 'OAUTH_FAILED');
+      return sendError(res, new ApiError(502, 'OAUTH_FAILED', 'Could not complete the Instagram connection. Please try again.'));
     }
   },
 });

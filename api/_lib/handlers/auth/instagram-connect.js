@@ -12,7 +12,7 @@ import { createHandler, sendOk, readJsonBody, serializeCookie } from '../../http
 import { requireUser } from '../../auth.js';
 import { enforceRateLimit } from '../../rate-limit.js';
 import { createSignedState } from '../../crypto.js';
-import { buildAuthorizeUrl } from '../../meta.js';
+import { buildAuthorizeUrl, oauthConfigBinding } from '../../meta.js';
 import { getEnv } from '../../env.js';
 
 const STATE_COOKIE = 'instaflow_oauth_state';
@@ -25,7 +25,7 @@ export default createHandler({
     await readJsonBody(req); // tolerate an empty body
 
     const env = getEnv();
-    const state = createSignedState({ uid: user.id });
+    const state = createSignedState({ uid: user.id, mode: env.meta.loginMode, binding: oauthConfigBinding() });
 
     res.setHeader(
       'Set-Cookie',
@@ -33,6 +33,7 @@ export default createHandler({
         maxAge: 600,
         httpOnly: true,
         sameSite: 'Lax',
+        secure: new URL(env.meta.redirectUri).protocol === 'https:',
         path: '/',
       })
     );

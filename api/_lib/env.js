@@ -191,6 +191,7 @@ export function inspectConfig() {
     SUPABASE_SECRET_KEY: read('SUPABASE_SECRET_KEY'),
     META_APP_ID: read('META_APP_ID'),
     META_APP_SECRET: read('META_APP_SECRET'),
+    META_LOGIN_CONFIG_ID: read('META_LOGIN_CONFIG_ID'),
     META_REDIRECT_URI: read('META_REDIRECT_URI'),
     META_WEBHOOK_VERIFY_TOKEN: read('META_WEBHOOK_VERIFY_TOKEN'),
     ENCRYPTION_KEY: read('ENCRYPTION_KEY'),
@@ -229,6 +230,10 @@ export function inspectConfig() {
   ) {
     fail('SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY must be different keys.');
     fail('SUPABASE_SECRET_KEY', 'SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY must be different keys.');
+  }
+
+  if (values.META_LOGIN_CONFIG_ID && !/^\d+$/.test(values.META_LOGIN_CONFIG_ID)) {
+    fail('META_LOGIN_CONFIG_ID', 'META_LOGIN_CONFIG_ID must be a numeric Facebook Login for Business configuration ID.');
   }
 
   if (values.META_REDIRECT_URI) {
@@ -302,6 +307,8 @@ export function getEnv() {
     supabaseSecretKey: values.SUPABASE_SECRET_KEY,
     meta: Object.freeze({
       appId: values.META_APP_ID,
+      loginConfigId: values.META_LOGIN_CONFIG_ID,
+      loginMode: values.META_LOGIN_CONFIG_ID ? 'unified' : 'instagram',
       appSecret: values.META_APP_SECRET,
       redirectUri: values.META_REDIRECT_URI,
       webhookVerifyToken: values.META_WEBHOOK_VERIFY_TOKEN,
@@ -316,12 +323,14 @@ export function getEnv() {
       max: clampInt(read('RATE_LIMIT_MAX_REQUESTS'), 60, 1, 1000),
       windowSeconds: clampInt(read('RATE_LIMIT_WINDOW_SECONDS'), 60, 1, 3600),
     }),
-    scopes: Object.freeze([
-      'instagram_business_basic',
-      'instagram_business_manage_comments',
-      'instagram_business_manage_messages',
-    ]),
+    scopes: scopesForMode(values.META_LOGIN_CONFIG_ID ? 'unified' : 'instagram'),
   });
+}
+
+export function scopesForMode(mode) {
+  return Object.freeze(mode === 'unified'
+    ? ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
+    : ['instagram_business_basic', 'instagram_business_manage_comments', 'instagram_business_manage_messages']);
 }
 
 function clampInt(raw, fallback, min, max) {

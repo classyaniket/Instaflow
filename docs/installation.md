@@ -49,7 +49,7 @@ Follow `docs/supabase-setup.md`:
 
 Follow `docs/instagram-setup.md`:
 
-1. create the app and add the **Instagram** product with **Instagram Login**,
+1. create the Meta app and configure **Unified Login** (or use an existing Instagram Login app),
 2. set the Graph API version (`META_GRAPH_API_VERSION=27.0`),
 3. add the OAuth redirect URI,
 4. configure the webhook and verify token,
@@ -80,6 +80,7 @@ SUPABASE_URL=https://<ref>.supabase.co
 SUPABASE_PUBLISHABLE_KEY=<publishable (anon) key>
 SUPABASE_SECRET_KEY=<secret (service_role) key>
 META_APP_ID=<numeric app id>
+META_LOGIN_CONFIG_ID=<Facebook Login for Business configuration ID for Unified Login>
 META_APP_SECRET=<app secret>
 META_GRAPH_API_VERSION=27.0
 META_REDIRECT_URI=http://localhost:3000/api/auth/instagram-callback
@@ -120,7 +121,7 @@ Open `http://localhost:3000`:
 - [ ] Setup screen is **not** shown (configuration valid).
 - [ ] `/signup.html` creates an account (confirm the email if Supabase requires it).
 - [ ] `/login.html` signs in and lands on `/home`.
-- [ ] **Settings → Connect Instagram** redirects to `instagram.com` (not a fake modal).
+- [ ] **Settings → Connect Instagram** redirects to Meta (Facebook Login for Business for Unified Login, or instagram.com for existing Instagram Login).
 - [ ] After authorizing, Settings shows the account and the token expiry.
 - [ ] **Reels** lists media from the connected account.
 - [ ] Create an automation with keyword `link`, activate it.

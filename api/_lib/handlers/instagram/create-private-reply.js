@@ -35,6 +35,7 @@ export default createHandler({
     try {
       comment = await graphGet(encodeURIComponent(commentId), {
         accessToken: account.accessToken,
+        mode: account.api_mode,
         query: { fields: 'id,text,username,timestamp,media{id}' },
       });
     } catch (error) {
@@ -76,7 +77,7 @@ export default createHandler({
     });
 
     try {
-      const result = await sendPrivateReply(account.accessToken, account.ig_user_id, commentId, text);
+      const result = await sendPrivateReply(account.accessToken, account.ig_user_id, commentId, text, account.api_mode);
       await update(
         'automation_logs',
         { id: `eq.${log.id}` },

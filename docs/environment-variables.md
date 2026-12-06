@@ -33,7 +33,8 @@ exist **once** and are consumed from a single module (`api/_lib/env.js`).
 | `SUPABASE_PUBLISHABLE_KEY` | yes | no (public, RLS-protected) | `sb_publishable_…` or legacy `anon` JWT | All |
 | `SUPABASE_SECRET_KEY` | yes | **yes** | `sb_secret_…` or legacy `service_role` JWT | All |
 | `META_APP_ID` | yes | no (public) | numeric string | All |
-| `META_APP_SECRET` | yes | **yes** | 32-char hex string | All |
+| `META_APP_SECRET` | yes | **yes** | app secret from Meta | All |
+| `META_LOGIN_CONFIG_ID` | yes for Unified Login | no | numeric configuration ID | All |
 | `META_GRAPH_API_VERSION` | yes | no | `MAJOR.MINOR`, e.g. `27.0` | All |
 | `META_REDIRECT_URI` | yes | no | absolute HTTPS URL | All |
 | `META_WEBHOOK_VERIFY_TOKEN` | yes | **yes** | random string, ≥ 16 chars | All |
@@ -89,21 +90,21 @@ is configured**. Adding Meta variables later does not require a data migration.
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | **Everything**: sign-up, sign-in, session restore, all API endpoints | The setup screen is shown; the app cannot start |
 | `ENCRYPTION_KEY` | Server start (it is validated together with the rest). Used to encrypt Instagram tokens and sign the OAuth state | The setup screen is shown |
 | `META_APP_ID` | "Connect Instagram" (OAuth `client_id`) | Sign-in works; connect is unavailable and the screen says so |
+| `META_LOGIN_CONFIG_ID` | Unified Login configuration | Unset selects the existing Instagram Login flow; Unified-only apps will fail |
 | `META_APP_SECRET` | OAuth code exchange **and** `X-Hub-Signature-256` webhook verification | Sign-in works; connect and webhooks are unavailable |
 | `META_REDIRECT_URI` | OAuth callback; must match the Meta dashboard byte-for-byte | Sign-in works; connect is unavailable |
 | `META_WEBHOOK_VERIFY_TOKEN` | Meta's webhook `/api/webhooks/instagram` verification handshake (≥ 16 chars, constant-time compared) | Sign-in works; Instagram cannot verify or deliver webhooks |
 | `META_GRAPH_API_VERSION` | Every Graph request; defaults to `27.0` if unset | Works with the default; pin it explicitly |
 
-Practical order: set the three Supabase variables + `ENCRYPTION_KEY` first — that
-is the minimum for accounts, sessions and the database. Then the four Meta
-variables, which unlock Instagram. `META_WEBHOOK_VERIFY_TOKEN` only matters once
-you register the webhook callback in the Meta dashboard.
+The server setup check requires the three Supabase variables, `ENCRYPTION_KEY`,
+and the four Meta credentials/URLs listed above. For Unified Login also set
+`META_LOGIN_CONFIG_ID`; it selects the flow, so it cannot be inferred automatically.
 
 There is deliberately **no** separate webhook app-secret variable: `META_APP_SECRET`
 does both jobs. There is also no "public" twin of any Meta variable —
 `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` and `ENCRYPTION_KEY` never leave the
-server, and `META_APP_ID` is the only Meta value the browser sees (inside the
-authorize URL the server builds).
+server, and `META_APP_ID` and, for Unified Login, `META_LOGIN_CONFIG_ID` appear in the
+authorize URL the server builds; neither is a secret.
 
 ### Can the app show a setup screen until Meta is configured?
 
@@ -121,6 +122,16 @@ Yes, and it does. The flow is:
 This is a safe state: no secret is ever rendered, no endpoint pretends to work,
 and the screen only exposes names that are already visible in the Vercel
 dashboard to whoever operates the deployment.
+
+## Unified Login configuration ID
+
+`META_LOGIN_CONFIG_ID` is the numeric Facebook Login for Business configuration ID
+from **Configurations** in the same Meta app as `META_APP_ID`. Set it for Unified
+Login. Leaving it empty selects the original Instagram Login flow for existing
+integrations; a Unified-only app will fail with "Invalid platform app" if it is
+missing. It is not a secret, but no value should be guessed. See
+[Instagram setup](instagram-setup.md#unified-login-for-new-meta-apps) for assets,
+permissions, schema migration and exact redirect URI requirements.
 
 ## 4. `META_APP_ID`
 
@@ -281,8 +292,7 @@ Repeat for each variable, or import a `.env` file once with
 1. **Supabase project** → copy `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`.
 2. **Run the SQL** in `database/` in order: `schema.sql`, `policies.sql`, `indexes.sql`
    (optionally `seed.sql` in development only).
-3. **Meta app** → add the *Instagram* product with **Instagram Login**, copy
-   `META_APP_ID` and `META_APP_SECRET`.
+3. **Meta app** → set up Unified Login and Facebook Login for Business; copy `META_APP_ID`, `META_APP_SECRET` and `META_LOGIN_CONFIG_ID`. Existing Instagram Login apps can leave the configuration ID empty; see [Instagram setup](instagram-setup.md).
 4. **Choose the Graph API version** → set `META_GRAPH_API_VERSION=27.0`
    (see `docs/instagram-setup.md`).
 5. **Pick the webhook verify token** → `openssl rand -hex 32` → `META_WEBHOOK_VERIFY_TOKEN`.

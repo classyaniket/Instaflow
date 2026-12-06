@@ -152,7 +152,7 @@ async function markEvent(eventRowId, status, extra = {}) {
 async function findAccountByIgUserId(igUserId) {
   return selectOne('instagram_accounts', {
     ig_user_id: `eq.${igUserId}`,
-    select: 'id,user_id,ig_user_id,username,access_token_encrypted,token_expires_at,status',
+    select: 'id,user_id,ig_user_id,username,access_token_encrypted,token_expires_at,status,api_mode',
   });
 }
 
@@ -187,6 +187,7 @@ export async function processCommentEvent(event, account, { payload, eventRowId 
   try {
     comment = await graphGet(encodeURIComponent(event.commentId), {
       accessToken: decryptSecret(account.access_token_encrypted),
+      mode: account.api_mode,
       query: { fields: 'id,text,username,timestamp,from,media{id,media_product_type}' },
     });
   } catch (error) {
@@ -281,7 +282,8 @@ export async function processCommentEvent(event, account, { payload, eventRowId 
       decryptSecret(account.access_token_encrypted),
       account.ig_user_id,
       event.commentId,
-      replyText
+      replyText,
+      account.api_mode
     );
     await update(
       'automation_logs',
