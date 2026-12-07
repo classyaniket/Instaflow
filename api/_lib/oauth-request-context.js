@@ -44,3 +44,17 @@ export function requestWasSecure(req) {
   if (req?.socket?.encrypted === false) return false;
   return undefined;
 }
+
+// Restrict request-controlled host text to a bounded DNS hostname before logging.
+export function diagnosticHostname(req) {
+  const host = req?.headers?.host;
+  if (typeof host !== 'string' || host.length > 255 || !/^[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$/.test(host)) return undefined;
+  try {
+    const hostname = new URL(`https://${host}`).hostname.toLowerCase();
+    if (hostname.length > 253 || !hostname.split('.').every((label) =>
+      label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))) return undefined;
+    return hostname;
+  } catch {
+    return undefined;
+  }
+}
