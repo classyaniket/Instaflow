@@ -14,6 +14,7 @@ import { enforceRateLimit } from '../../rate-limit.js';
 import { createSignedState } from '../../crypto.js';
 import { buildAuthorizeUrl, oauthConfigBinding } from '../../meta.js';
 import { getEnv } from '../../env.js';
+import { requestHostMatchesUrl, requestWasSecure } from '../../oauth-request-context.js';
 
 const STATE_COOKIE = 'instaflow_oauth_state';
 
@@ -25,7 +26,16 @@ export default createHandler({
     await readJsonBody(req); // tolerate an empty body
 
     const env = getEnv();
-    const state = createSignedState({ uid: user.id, mode: env.meta.loginMode, binding: oauthConfigBinding() });
+    const state = createSignedState({
+      uid: user.id,
+      mode: env.meta.loginMode,
+      binding: oauthConfigBinding(),
+      // Signed, non-sensitive context lets the callback distinguish a host or
+      // transport mismatch from a cookie the browser did not send. These
+      // booleans are diagnostic only and never change validation decisions.
+      startHostMatchesCallbackHost: requestHostMatchesUrl(req, env.meta.redirectUri),
+      startRequestWasSecure: requestWasSecure(req),
+    });
 
     res.setHeader(
       'Set-Cookie',

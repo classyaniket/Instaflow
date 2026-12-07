@@ -54,9 +54,34 @@ scheme, host, path, trailing slash. Fix both sides, redeploy if the variable cha
 
 ### "The sign-in attempt expired or did not start here" (`INVALID_STATE`)
 
-The signed state cookie was missing or older than 10 minutes. Causes: clicking a
-stale login URL, blocking cookies, or a Safari/ITP privacy setting. Start the
-connect flow again from Settings.
+The callback requires the query state to exactly match the signed, short-lived
+`HttpOnly; SameSite=Lax` cookie. `SameSite=Lax` permits Meta's top-level GET
+callback; the cookie is host-only, `Path=/`, and `Secure` when the configured
+callback URI is HTTPS. The app starts OAuth with a same-origin POST and then
+navigates the top-level page to Meta. Meta returns to the absolute
+`META_REDIRECT_URI`; therefore, the hostname used to open the app must match the
+hostname in `META_REDIRECT_URI` for the browser to send this host-only cookie.
+`APP_BASE_URL` only controls the post-callback redirect and does not affect this
+check.
+
+New callback logs for this stage contain only boolean context fields (never
+cookie/state values, hostnames, tokens, secrets, or user data):
+
+- `stateCookiePresent` / `stateCookieMatches`: whether the cookie arrived and
+  exactly matched the query state.
+- `signedStateValid`: whether the state signature and ten-minute expiry passed.
+- `startHostMatchesCallbackHost` / `callbackHostMatchesConfigured`: whether the
+  connect/callback request host matched the configured callback hostname.
+- `startRequestWasSecure` / `callbackRequestWasSecure`: the externally observed
+  request scheme, when the platform supplied it.
+
+Interpretation: a false host-match flag confirms an origin mismatch; use the
+same canonical hostname for the app and `META_REDIRECT_URI` rather than widening
+the cookie's domain. If the hosts and HTTPS flags match but the cookie is absent,
+check Android Chrome's cookie storage/blocked-cookie reason and whether the flow
+exceeded ten minutes. If the cookie is present but does not match, check for
+multiple concurrent connect attempts replacing the single state cookie. Do not
+copy cookie or OAuth-state values into logs or support messages.
 
 ### `ACCOUNT_ALREADY_LINKED`
 
