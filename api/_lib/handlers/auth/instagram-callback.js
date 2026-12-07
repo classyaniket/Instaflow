@@ -25,6 +25,7 @@ import { getEnv, scopesForMode } from '../../env.js';
 import { selectOne, insert, update } from '../../supabase.js';
 import { enforceRateLimit } from '../../rate-limit.js';
 import { createNotification, NOTIFICATION_TYPES } from '../../notifications.js';
+import { requestHostMatchesUrl, requestWasSecure } from '../../oauth-request-context.js';
 
 const STATE_COOKIE = 'instaflow_oauth_state';
 
@@ -123,12 +124,30 @@ function safeInteger(value, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
 }
 
 /** Logs stage and allowlisted codes only; never serializes the error object. */
-function logCallbackFailure(stage, error, mode) {
+function logCallbackFailure(stage, error, mode, stateCookieContext) {
   const diagnostic = {
     stage,
     errorCode: safeCallbackErrorCode(error),
   };
   if (mode === 'instagram' || mode === 'unified') diagnostic.mode = mode;
+
+  // These bounded booleans explain cookie presence/matching and origin context
+  // without logging Cookie/Set-Cookie headers, state, hostnames, or user data.
+  if (stage === 'state_cookie_validation' && stateCookieContext) {
+    for (const field of [
+      'stateCookiePresent',
+      'stateCookieMatches',
+      'signedStateValid',
+      'startHostMatchesCallbackHost',
+      'startRequestWasSecure',
+      'callbackHostMatchesConfigured',
+      'callbackRequestWasSecure',
+    ]) {
+      if (typeof stateCookieContext[field] === 'boolean') {
+        diagnostic[field] = stateCookieContext[field];
+      }
+    }
+  }
 
   const status = safeInteger(error?.status, { min: 100, max: 599 });
   const metaCode = safeInteger(error?.metaCode, { min: 1 });
@@ -181,8 +200,8 @@ function callbackFailureReason(stage, error) {
   }
 }
 
-function failCallback(res, stage, error, mode) {
-  logCallbackFailure(stage, error, mode);
+function failCallback(res, stage, error, mode, stateCookieContext) {
+  logCallbackFailure(stage, error, mode, stateCookieContext);
   const reason = callbackFailureReason(stage, error);
   try {
     return redirect(res, '/settings', { instagram: 'error', reason });
@@ -203,9 +222,11 @@ export default createHandler({
   handler: async (req, res) => {
     let stage = 'callback_setup';
     let mode;
+    let stateCookieContext;
     try {
       stage = 'callback_input';
-      const url = new URL(req.url, getEnv().baseUrl);
+      const env = getEnv();
+      const url = new URL(req.url, env.baseUrl);
       const query = url.searchParams;
 
       const code = query.get('code');
@@ -217,8 +238,23 @@ export default createHandler({
 
       stage = 'state_cookie_validation';
       const cookies = parseCookies(req);
+      const cookiePresent = Object.hasOwn(cookies, STATE_COOKIE);
       const cookieState = cookies[STATE_COOKIE];
-      if (!cookieState || cookieState !== state) {
+      const cookieMatches = cookiePresent && cookieState === state;
+      if (!cookieMatches) {
+        // Verify only to derive safe booleans for diagnostics. A missing or
+        // mismatched cookie still rejects the callback, regardless of whether
+        // the query state is signed and unexpired.
+        const diagnosticPayload = verifySignedState(state);
+        stateCookieContext = {
+          stateCookiePresent: cookiePresent,
+          stateCookieMatches: cookieMatches,
+          signedStateValid: Boolean(diagnosticPayload),
+          startHostMatchesCallbackHost: diagnosticPayload?.startHostMatchesCallbackHost,
+          startRequestWasSecure: diagnosticPayload?.startRequestWasSecure,
+          callbackHostMatchesConfigured: requestHostMatchesUrl(req, env.meta.redirectUri),
+          callbackRequestWasSecure: requestWasSecure(req),
+        };
         throw new ApiError(400, 'INVALID_STATE', 'The sign-in attempt expired or did not start here. Please try again.');
       }
 
@@ -418,7 +454,7 @@ export default createHandler({
       stage = 'success_redirect';
       return redirect(res, '/settings', { instagram: 'connected', username: profile.username || '' });
     } catch (error) {
-      return failCallback(res, stage, error, mode);
+      return failCallback(res, stage, error, mode, stateCookieContext);
     }
   },
 });

@@ -6,6 +6,7 @@ import { createSignedState } from '../api/_lib/crypto.js';
 import { oauthConfigBinding } from '../api/_lib/meta.js';
 import { resetRateLimits } from '../api/_lib/rate-limit.js';
 import callback from '../api/_lib/handlers/auth/instagram-callback.js';
+import connect from '../api/_lib/handlers/auth/instagram-connect.js';
 import { getInstagramOAuthErrorMessage } from '../js/instagram-oauth-errors.js';
 
 const IG_ID = '17841400000000001';
@@ -124,7 +125,13 @@ function makeScenario({ mode = 'unified', failAt, accounts = [], failNotificatio
     return backendFetch(input, init);
   };
 
-  const statePayload = { uid: 'user-1', mode, binding: oauthConfigBinding() };
+  const statePayload = {
+    uid: 'user-1',
+    mode,
+    binding: oauthConfigBinding(),
+    startHostMatchesCallbackHost: true,
+    startRequestWasSecure: true,
+  };
   const state = createSignedState(statePayload);
   const code = 'oauth-code-do-not-log';
 
@@ -140,7 +147,15 @@ function makeScenario({ mode = 'unified', failAt, accounts = [], failNotificatio
   };
 }
 
-function invokeCallback({ code, state, cookie = `instaflow_oauth_state=${state}`, providerError, errorDescription }) {
+function invokeCallback({
+  code,
+  state,
+  cookie = `instaflow_oauth_state=${state}`,
+  providerError,
+  errorDescription,
+  host = 'instaflow.test',
+  proto = 'https',
+}) {
   const query = new URLSearchParams();
   if (code !== undefined) query.set('code', code);
   if (providerError !== undefined) query.set('error', providerError);
@@ -161,10 +176,44 @@ function invokeCallback({ code, state, cookie = `instaflow_oauth_state=${state}`
     const req = {
       method: 'GET',
       url: `/api/auth/instagram-callback?${query.toString()}`,
-      headers: { host: 'instaflow.test', cookie },
+      headers: { host, 'x-forwarded-proto': proto, cookie },
       socket: { remoteAddress: '127.0.0.1' },
     };
     Promise.resolve(callback(req, res)).catch(reject);
+  });
+}
+
+function invokeConnect({ host = 'instaflow.test', proto = 'https' } = {}) {
+  return new Promise((resolve, reject) => {
+    const res = {
+      statusCode: 0,
+      headers: {},
+      setHeader(key, value) {
+        this.headers[key.toLowerCase()] = value;
+      },
+      end(body) {
+        let json = null;
+        try {
+          json = JSON.parse(body);
+        } catch {
+          /* The error response body is not needed by these OAuth diagnostics. */
+        }
+        resolve({ status: this.statusCode, headers: this.headers, body: body || '', json });
+      },
+    };
+    const req = {
+      method: 'POST',
+      url: '/api/auth/instagram-connect',
+      headers: {
+        host,
+        'x-forwarded-proto': proto,
+        authorization: 'Bearer valid-access-token',
+        'content-type': 'application/json',
+      },
+      body: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    };
+    Promise.resolve(connect(req, res)).catch(reject);
   });
 }
 
@@ -276,6 +325,110 @@ test('state mismatch is diagnosed without consuming the HttpOnly state cookie or
     const diagnostic = oauthDiagnostic(logs);
     assert.equal(diagnostic.stage, 'state_cookie_validation');
     assert.equal(diagnostic.errorCode, 'INVALID_STATE');
+    assert.equal(diagnostic.stateCookiePresent, true);
+    assert.equal(diagnostic.stateCookieMatches, false);
+    assert.equal(diagnostic.signedStateValid, true);
+    assert.equal(diagnostic.startHostMatchesCallbackHost, true);
+    assert.equal(diagnostic.startRequestWasSecure, true);
+    assert.equal(diagnostic.callbackHostMatchesConfigured, true);
+    assert.equal(diagnostic.callbackRequestWasSecure, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('cross-host connect records only safe context flags and the callback rejects the missing host-only cookie', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario();
+    const started = await invokeConnect({ host: 'app.instaflow.test' });
+    assert.equal(started.status, 200);
+
+    const authorizeUrl = new URL(started.json.data.authorizeUrl);
+    const state = authorizeUrl.searchParams.get('state');
+    const callbackUrl = new URL(authorizeUrl.searchParams.get('redirect_uri'));
+    const setCookie = started.headers['set-cookie'];
+    assert.equal(callbackUrl.hostname, 'instaflow.test');
+    assert.match(setCookie, /^instaflow_oauth_state=/);
+    assert.match(setCookie, /Path=\//);
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /SameSite=Lax/);
+    assert.match(setCookie, /Secure/);
+    assert.doesNotMatch(setCookie, /Domain=/i);
+
+    // The browser stores this as an app.instaflow.test host-only cookie, but
+    // Meta returns to instaflow.test. Simulate the cookie being absent there.
+    const { result, logs } = await captureErrors(() => invokeCallback({
+      code: scenario.code,
+      state,
+      cookie: '',
+      host: 'instaflow.test',
+    }));
+    assert.equal(callbackReason(result), 'invalid_state');
+    assert.equal(scenario.metaCalls.length, 0);
+    assert.equal(scenario.backend.db.instagram_accounts.length, 0);
+
+    const diagnostic = oauthDiagnostic(logs);
+    assert.deepEqual(diagnostic, {
+      stage: 'state_cookie_validation',
+      errorCode: 'INVALID_STATE',
+      stateCookiePresent: false,
+      stateCookieMatches: false,
+      signedStateValid: true,
+      startHostMatchesCallbackHost: false,
+      startRequestWasSecure: true,
+      callbackHostMatchesConfigured: true,
+      callbackRequestWasSecure: true,
+      status: 400,
+    });
+
+    const combined = logs.join('\\n');
+    for (const sensitive of [
+      state,
+      scenario.code,
+      setCookie,
+      'app.instaflow.test',
+      'instaflow.test',
+      scenario.env.META_APP_SECRET,
+      scenario.env.ENCRYPTION_KEY,
+      'user-1',
+    ]) {
+      assert.equal(combined.includes(sensitive), false, 'OAuth diagnostics must not log sensitive values or hostnames');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('same-host connect sends the issued HttpOnly cookie through a successful callback', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario();
+    const started = await invokeConnect({ host: 'instaflow.test' });
+    assert.equal(started.status, 200);
+
+    const authorizeUrl = new URL(started.json.data.authorizeUrl);
+    const state = authorizeUrl.searchParams.get('state');
+    const cookie = started.headers['set-cookie'].split(';', 1)[0];
+    assert.equal(authorizeUrl.searchParams.get('redirect_uri'), scenario.env.META_REDIRECT_URI);
+    assert.match(started.headers['set-cookie'], /Path=\//);
+    assert.match(started.headers['set-cookie'], /Max-Age=600/);
+    assert.match(started.headers['set-cookie'], /HttpOnly/);
+    assert.match(started.headers['set-cookie'], /SameSite=Lax/);
+    assert.match(started.headers['set-cookie'], /Secure/);
+    assert.doesNotMatch(started.headers['set-cookie'], /Domain=/i);
+
+    const result = await invokeCallback({ code: scenario.code, state, cookie });
+    assert.equal(result.status, 302);
+    assert.match(result.headers.location, /instagram=connected/);
+    assert.match(result.headers['set-cookie'], /Path=\//);
+    assert.match(result.headers['set-cookie'], /Max-Age=0/);
+    assert.match(result.headers['set-cookie'], /HttpOnly/);
+    assert.match(result.headers['set-cookie'], /SameSite=Lax/);
+    assert.match(result.headers['set-cookie'], /Secure/);
+    assert.doesNotMatch(result.headers['set-cookie'], /Domain=/i);
+    assert.equal(scenario.metaCalls.some((call) => call.path.endsWith('/oauth/access_token')), true);
+    assert.equal(scenario.backend.db.instagram_accounts.length, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
