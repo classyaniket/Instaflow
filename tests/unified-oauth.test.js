@@ -135,8 +135,8 @@ test('Unified callback refuses missing or ambiguous assets and invalid token typ
     for (const [fixture, expected] of [
       [{ ids: [] }, /reason=no_instagram_account/],
       [{ ids: [IG_ID, '17841400000000002'] }, /reason=multiple_instagram_accounts/],
-      [{ tokenType: 'USER' }, null],
-      [{ appId: '999999' }, null],
+      [{ tokenType: 'USER' }, /reason=token_inspection_failed/],
+      [{ appId: '999999' }, /reason=token_inspection_failed/],
     ]) {
       const { backend } = setup(fixture);
       const state = createSignedState({ uid: 'user-1', mode: 'unified', binding: oauthConfigBinding() });

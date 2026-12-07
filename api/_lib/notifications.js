@@ -15,7 +15,7 @@ export const NOTIFICATION_TYPES = Object.freeze({
   setupRequired: 'setup_required',
 });
 
-export async function createNotification(userId, { type, title, body = '', severity = 'info', link = null }) {
+export async function createNotification(userId, { type, title, body = '', severity = 'info', link = null }, { onError } = {}) {
   if (!userId) return null;
   try {
     const [row] = await insert('notifications', {
@@ -28,8 +28,17 @@ export async function createNotification(userId, { type, title, body = '', sever
     });
     return row || null;
   } catch (error) {
-    // Notifications must never break the primary workflow.
-    console.warn('[notifications] could not persist notification:', error.message);
+    // Notifications must never break the primary workflow. Callers may add
+    // safe, contextual diagnostics without exposing the failure message.
+    if (typeof onError === 'function') {
+      try {
+        onError(error);
+      } catch {
+        // A diagnostic callback must not turn a best-effort write into a failure.
+      }
+    } else {
+      console.warn('[notifications] could not persist notification');
+    }
     return null;
   }
 }

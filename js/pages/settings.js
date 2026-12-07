@@ -22,6 +22,7 @@ import { setButtonLoading } from '../components/loading.js';
 import { toastError, toastSuccess } from '../components/toast.js';
 import { confirmDialog } from '../components/modal.js';
 import { APP_VERSION, graphApiVersionLabel } from '../config.js';
+import { getInstagramOAuthErrorMessage } from '../instagram-oauth-errors.js';
 
 const SECTIONS = [
   { id: 'profile', label: 'Profile' },
@@ -52,13 +53,7 @@ function prefs(profile) {
 
 export default async function renderSettings({ root, query = {} }) {
   if (query.instagram === 'error') {
-    const messages = {
-      no_instagram_account: 'No Instagram account was shared. Reconnect and select one professional account in Meta.',
-      multiple_instagram_accounts: 'InstaFlow supports one account at a time. Reconnect and share exactly one Instagram account.',
-      invalid_state: 'The connection attempt expired or was invalid. Please try again.',
-      access_denied: 'Instagram connection was cancelled or denied.',
-    };
-    toastError(messages[query.reason] || 'Could not connect Instagram. Check your Meta configuration and try again.');
+    toastError(getInstagramOAuthErrorMessage(query.reason));
     window.history.replaceState(null, '', '/settings');
   } else if (query.instagram === 'connected') {
     toastSuccess('Instagram connected.');
