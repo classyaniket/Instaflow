@@ -1,0 +1,454 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyTestEnv } from './helpers.js';
+import { createFakeBackend } from './webhook-store.js';
+import { createSignedState } from '../api/_lib/crypto.js';
+import { oauthConfigBinding } from '../api/_lib/meta.js';
+import { resetRateLimits } from '../api/_lib/rate-limit.js';
+import callback from '../api/_lib/handlers/auth/instagram-callback.js';
+import { getInstagramOAuthErrorMessage } from '../js/instagram-oauth-errors.js';
+
+const IG_ID = '17841400000000001';
+const REQUIRED_SCOPES = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages'];
+const DIAGNOSTIC_PREFIX = '[oauth] callback failure: ';
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function makeScenario({ mode = 'unified', failAt, accounts = [], failNotification = false } = {}) {
+  const env = applyTestEnv({
+    META_LOGIN_CONFIG_ID: mode === 'unified' ? '987654321' : undefined,
+  });
+  resetRateLimits();
+  const backend = createFakeBackend({ accounts });
+  const backendFetch = globalThis.fetch;
+  const metaCalls = [];
+  let metaErrorMessage = 'Meta rejected the OAuth request.';
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = input instanceof URL
+      ? new URL(input.toString())
+      : new URL(typeof input === 'string' ? input : input.url);
+    const method = String(init.method || 'GET').toUpperCase();
+
+    if (url.hostname.endsWith('.supabase.co')) {
+      if (failAt === 'database_lookup' && method === 'GET' && url.pathname === '/rest/v1/instagram_accounts') {
+        return jsonResponse({ code: '42501', message: 'permission denied for test table' }, 403);
+      }
+      if (failAt === 'database_write' && method === 'POST' && url.pathname === '/rest/v1/instagram_accounts') {
+        return jsonResponse({ code: '42501', message: 'permission denied for test table' }, 403);
+      }
+      if (failAt === 'empty_account_write' && method === 'POST' && url.pathname === '/rest/v1/instagram_accounts') {
+        return jsonResponse([], 201);
+      }
+      if (failNotification && method === 'POST' && url.pathname === '/rest/v1/notifications') {
+        return jsonResponse({ code: '23514', message: 'notification insert rejected' }, 500);
+      }
+      return backendFetch(input, init);
+    }
+
+    if (mode === 'unified' && url.hostname === 'graph.facebook.com') {
+      metaCalls.push({ path: url.pathname, method });
+      const path = url.pathname;
+      if (path.endsWith('/oauth/access_token')) {
+        if (failAt === 'unified_code_exchange') {
+          return jsonResponse({ error: { message: metaErrorMessage, code: 190, error_subcode: 467 } }, 400);
+        }
+        return jsonResponse({ access_token: 'test-unified-access-token' });
+      }
+      if (path.endsWith('/debug_token')) {
+        if (failAt === 'unified_token_inspection') {
+          return jsonResponse({
+            data: {
+              is_valid: true,
+              app_id: env.META_APP_ID,
+              type: 'USER',
+              expires_at: 0,
+              scopes: REQUIRED_SCOPES,
+            },
+          });
+        }
+        return jsonResponse({
+          data: {
+            is_valid: true,
+            app_id: env.META_APP_ID,
+            type: 'SYSTEM_USER',
+            expires_at: 0,
+            scopes: REQUIRED_SCOPES,
+          },
+        });
+      }
+      if (path.endsWith('/me/assigned_instagram_accounts')) {
+        if (failAt === 'unified_account_discovery') return jsonResponse({ data: [] });
+        if (failAt === 'multiple_instagram_accounts') {
+          return jsonResponse({ data: [{ id: IG_ID }, { id: '17841400000000002' }] });
+        }
+        return jsonResponse({ data: [{ id: IG_ID }] });
+      }
+      if (path === `/v27.0/${IG_ID}`) {
+        if (failAt === 'unified_profile_lookup') {
+          return jsonResponse({ error: { message: metaErrorMessage, code: 190 } }, 400);
+        }
+        if (failAt === 'profile_validation') return jsonResponse({ id: '17841400000000002', username: 'creator' });
+        return jsonResponse({ id: IG_ID, username: 'creator' });
+      }
+      if (path.endsWith('/subscribed_apps')) {
+        if (failAt === 'webhook_subscription') {
+          return jsonResponse({ error: { message: metaErrorMessage, code: 190 } }, 400);
+        }
+        return jsonResponse({ success: true });
+      }
+      throw new Error(`Unexpected test Meta endpoint: ${path}`);
+    }
+
+    if (mode === 'instagram' && url.hostname === 'api.instagram.com' && url.pathname === '/oauth/access_token') {
+      if (failAt === 'instagram_code_exchange') {
+        return jsonResponse({
+          error_type: 'OAuthException',
+          code: 190,
+          error_message: metaErrorMessage,
+        }, 400);
+      }
+      return backendFetch(input, init);
+    }
+
+    if (mode === 'instagram' && url.hostname === 'graph.instagram.com' && url.pathname === '/access_token' &&
+        failAt === 'instagram_long_lived_token_exchange') {
+      return jsonResponse({ error: { message: metaErrorMessage, code: 190 } }, 400);
+    }
+
+    return backendFetch(input, init);
+  };
+
+  const statePayload = { uid: 'user-1', mode, binding: oauthConfigBinding() };
+  const state = createSignedState(statePayload);
+  const code = 'oauth-code-do-not-log';
+
+  return {
+    backend,
+    code,
+    env,
+    metaCalls,
+    state,
+    setMetaErrorMessage(value) {
+      metaErrorMessage = value;
+    },
+  };
+}
+
+function invokeCallback({ code, state, cookie = `instaflow_oauth_state=${state}`, providerError, errorDescription }) {
+  const query = new URLSearchParams();
+  if (code !== undefined) query.set('code', code);
+  if (providerError !== undefined) query.set('error', providerError);
+  if (errorDescription !== undefined) query.set('error_description', errorDescription);
+  query.set('state', state);
+
+  return new Promise((resolve, reject) => {
+    const res = {
+      statusCode: 0,
+      headers: {},
+      setHeader(key, value) {
+        this.headers[key.toLowerCase()] = value;
+      },
+      end(body) {
+        resolve({ status: this.statusCode, headers: this.headers, body: body || '' });
+      },
+    };
+    const req = {
+      method: 'GET',
+      url: `/api/auth/instagram-callback?${query.toString()}`,
+      headers: { host: 'instaflow.test', cookie },
+      socket: { remoteAddress: '127.0.0.1' },
+    };
+    Promise.resolve(callback(req, res)).catch(reject);
+  });
+}
+
+async function captureErrors(run) {
+  const original = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args.map(String).join(' '));
+  try {
+    return { result: await run(), logs };
+  } finally {
+    console.error = original;
+  }
+}
+
+function oauthDiagnostic(logs) {
+  const line = logs.find((entry) => entry.startsWith(DIAGNOSTIC_PREFIX));
+  assert.ok(line, `expected a safe OAuth diagnostic in: ${logs.join('\n')}`);
+  return JSON.parse(line.slice(DIAGNOSTIC_PREFIX.length));
+}
+
+function callbackReason(result) {
+  assert.equal(result.status, 302);
+  const location = new URL(result.headers.location);
+  assert.equal(location.pathname, '/settings');
+  assert.equal(location.searchParams.get('instagram'), 'error');
+  return location.searchParams.get('reason');
+}
+
+test('Unified callback failures identify the Meta stage and actual safe error code', async () => {
+  const cases = [
+    {
+      failAt: 'unified_code_exchange',
+      reason: 'token_exchange_failed',
+      stage: 'unified_code_exchange',
+      errorCode: 'META_API_ERROR',
+      metaCode: 190,
+      metaSubCode: 467,
+    },
+    {
+      failAt: 'unified_token_inspection',
+      reason: 'token_inspection_failed',
+      stage: 'unified_token_inspection',
+      errorCode: 'META_API_ERROR',
+    },
+    {
+      failAt: 'unified_account_discovery',
+      reason: 'no_instagram_account',
+      stage: 'unified_account_discovery',
+      errorCode: 'NO_INSTAGRAM_ACCOUNT',
+    },
+    {
+      failAt: 'multiple_instagram_accounts',
+      reason: 'multiple_instagram_accounts',
+      stage: 'unified_account_discovery',
+      errorCode: 'MULTIPLE_INSTAGRAM_ACCOUNTS',
+    },
+    {
+      failAt: 'unified_profile_lookup',
+      reason: 'profile_lookup_failed',
+      stage: 'unified_profile_lookup',
+      errorCode: 'META_API_ERROR',
+      metaCode: 190,
+    },
+    {
+      failAt: 'profile_validation',
+      reason: 'profile_lookup_failed',
+      stage: 'profile_validation',
+      errorCode: 'META_PROFILE_FAILED',
+    },
+  ];
+
+  for (const expected of cases) {
+    const originalFetch = globalThis.fetch;
+    try {
+      const scenario = makeScenario({ failAt: expected.failAt });
+      const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+      assert.equal(callbackReason(result), expected.reason, expected.failAt);
+      assert.match(result.headers['set-cookie'], /^instaflow_oauth_state=;/);
+      assert.match(result.headers['set-cookie'], /Max-Age=0/);
+      assert.match(result.headers['set-cookie'], /HttpOnly/);
+      assert.match(result.headers['set-cookie'], /SameSite=Lax/);
+      assert.match(result.headers['set-cookie'], /Secure/);
+
+      const diagnostic = oauthDiagnostic(logs);
+      assert.equal(diagnostic.stage, expected.stage);
+      assert.equal(diagnostic.errorCode, expected.errorCode);
+      assert.equal(diagnostic.mode, 'unified');
+      if (expected.metaCode !== undefined) assert.equal(diagnostic.metaCode, expected.metaCode);
+      if (expected.metaSubCode !== undefined) assert.equal(diagnostic.metaSubCode, expected.metaSubCode);
+      assert.equal(result.headers.location.includes(scenario.code), false);
+      assert.equal(result.headers.location.includes(scenario.state), false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+test('state mismatch is diagnosed without consuming the HttpOnly state cookie or reaching Meta', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario();
+    const { result, logs } = await captureErrors(() => invokeCallback({
+      ...scenario,
+      cookie: 'instaflow_oauth_state=forged-value',
+    }));
+    assert.equal(callbackReason(result), 'invalid_state');
+    assert.equal(result.headers['set-cookie'], undefined);
+    assert.equal(scenario.metaCalls.length, 0);
+    const diagnostic = oauthDiagnostic(logs);
+    assert.equal(diagnostic.stage, 'state_cookie_validation');
+    assert.equal(diagnostic.errorCode, 'INVALID_STATE');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Meta provider errors log only a normalized code and never error_description', async () => {
+  const providerCases = [
+    { providerError: 'access_denied', reason: 'access_denied', errorCode: 'ACCESS_DENIED' },
+    { providerError: 'invalid_scope', reason: 'provider_error', errorCode: 'OAUTH_INVALID_SCOPE' },
+  ];
+
+  for (const expected of providerCases) {
+    const originalFetch = globalThis.fetch;
+    try {
+      const scenario = makeScenario();
+      const errorDescription = `Do not log ${scenario.code} ${scenario.state} ${scenario.env.META_APP_SECRET}`;
+      const { result, logs } = await captureErrors(() => invokeCallback({
+        state: scenario.state,
+        providerError: expected.providerError,
+        errorDescription,
+      }));
+      assert.equal(callbackReason(result), expected.reason);
+      const diagnostic = oauthDiagnostic(logs);
+      assert.equal(diagnostic.stage, 'provider_response');
+      assert.equal(diagnostic.errorCode, expected.errorCode);
+      const combined = logs.join('\\n');
+      assert.equal(combined.includes(errorDescription), false);
+      assert.equal(combined.includes(scenario.state), false);
+      assert.equal(combined.includes(scenario.env.META_APP_SECRET), false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+test('database lookup and persistence failures are distinct and include safe SQLSTATE diagnostics', async () => {
+  for (const expected of [
+    { failAt: 'database_lookup', stage: 'existing_account_lookup', reason: 'database_lookup_failed', errorCode: 'DATABASE_ERROR', supabaseStatus: 403 },
+    { failAt: 'database_write', stage: 'persist_connected_account', reason: 'database_write_failed', errorCode: 'DATABASE_ERROR', supabaseStatus: 403 },
+    { failAt: 'empty_account_write', stage: 'persist_connected_account', reason: 'database_write_failed', errorCode: 'ACCOUNT_PERSIST_FAILED' },
+  ]) {
+    const originalFetch = globalThis.fetch;
+    try {
+      const scenario = makeScenario({ failAt: expected.failAt });
+      const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+      assert.equal(callbackReason(result), expected.reason);
+
+      const diagnostic = oauthDiagnostic(logs);
+      assert.equal(diagnostic.stage, expected.stage);
+      assert.equal(diagnostic.errorCode, expected.errorCode);
+      if (expected.supabaseStatus) {
+        assert.equal(diagnostic.supabaseStatus, expected.supabaseStatus);
+        assert.equal(diagnostic.supabaseCode, '42501');
+      }
+      assert.equal(result.headers.location.includes(scenario.code), false);
+      assert.equal(result.headers.location.includes(scenario.state), false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+test('an Instagram account already linked to another user is reported as a conflict', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario({
+      accounts: [{ id: 'other-account', user_id: 'user-2', ig_user_id: IG_ID, status: 'connected' }],
+    });
+    const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+    assert.equal(callbackReason(result), 'account_already_linked');
+    const diagnostic = oauthDiagnostic(logs);
+    assert.equal(diagnostic.stage, 'account_ownership_check');
+    assert.equal(diagnostic.errorCode, 'ACCOUNT_ALREADY_LINKED');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('legacy Instagram Login logs the short-lived and long-lived token exchange stages', async () => {
+  for (const expected of [
+    { failAt: 'instagram_code_exchange', stage: 'instagram_code_exchange' },
+    { failAt: 'instagram_long_lived_token_exchange', stage: 'instagram_long_lived_token_exchange' },
+  ]) {
+    const originalFetch = globalThis.fetch;
+    try {
+      const scenario = makeScenario({ mode: 'instagram', failAt: expected.failAt });
+      const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+      assert.equal(callbackReason(result), 'token_exchange_failed');
+      const diagnostic = oauthDiagnostic(logs);
+      assert.equal(diagnostic.stage, expected.stage);
+      assert.equal(diagnostic.errorCode, 'META_API_ERROR');
+      assert.equal(diagnostic.metaCode, 190);
+      assert.equal(diagnostic.mode, 'instagram');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+test('OAuth diagnostic logs never include codes, tokens, cookies, state, or server secrets', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario({ failAt: 'unified_code_exchange' });
+    const accessToken = 'access-token-do-not-log';
+    const cookie = `instaflow_oauth_state=${scenario.state}`;
+    scenario.setMetaErrorMessage([
+      scenario.code,
+      accessToken,
+      cookie,
+      scenario.state,
+      scenario.env.META_APP_SECRET,
+      scenario.env.ENCRYPTION_KEY,
+    ].join('|'));
+
+    const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+    assert.equal(callbackReason(result), 'token_exchange_failed');
+    const combined = logs.join('\n');
+    for (const secret of [
+      scenario.code,
+      accessToken,
+      cookie,
+      scenario.state,
+      scenario.env.META_APP_SECRET,
+      scenario.env.ENCRYPTION_KEY,
+    ]) {
+      assert.equal(combined.includes(secret), false, `OAuth diagnostics leaked sensitive material: ${secret}`);
+    }
+
+    const diagnostic = oauthDiagnostic(logs);
+    assert.deepEqual(diagnostic, {
+      stage: 'unified_code_exchange',
+      errorCode: 'META_API_ERROR',
+      mode: 'unified',
+      status: 400,
+      metaCode: 190,
+      metaSubCode: 467,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('webhook and notification failures are logged by stage without breaking a saved connection', async () => {
+  for (const scenarioOptions of [
+    { failAt: 'webhook_subscription', expectedStage: 'webhook_subscription', expectedCode: 'META_API_ERROR' },
+    { failNotification: true, expectedStage: 'notify_account_connected', expectedCode: 'DATABASE_ERROR' },
+  ]) {
+    const originalFetch = globalThis.fetch;
+    try {
+      const scenario = makeScenario(scenarioOptions);
+      const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+      assert.equal(result.status, 302);
+      assert.match(result.headers.location, /instagram=connected/);
+      assert.equal(scenario.backend.db.instagram_accounts.length, 1);
+
+      const diagnostic = oauthDiagnostic(logs);
+      assert.equal(diagnostic.stage, scenarioOptions.expectedStage);
+      assert.equal(diagnostic.errorCode, scenarioOptions.expectedCode);
+      if (scenarioOptions.failAt === 'webhook_subscription') assert.equal(diagnostic.metaCode, 190);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+test('the settings error category distinguishes callback stages and rejects arbitrary query keys', () => {
+  const exchange = getInstagramOAuthErrorMessage('token_exchange_failed');
+  const inspection = getInstagramOAuthErrorMessage('token_inspection_failed');
+  const database = getInstagramOAuthErrorMessage('database_write_failed');
+  assert.match(exchange, /did not issue an access token/i);
+  assert.match(inspection, /could not validate/i);
+  assert.match(database, /saving the connection/i);
+  assert.notEqual(exchange, inspection);
+  assert.equal(getInstagramOAuthErrorMessage('toString'), getInstagramOAuthErrorMessage('unknown_reason'));
+  assert.match(getInstagramOAuthErrorMessage('invalid_state'), /fresh connection/i);
+});
