@@ -88,6 +88,30 @@ copy cookie or OAuth-state values into logs or support messages.
 One Instagram account can belong to only one InstaFlow user. Disconnect it from the
 original account first. The check is enforced by a unique constraint.
 
+### `token_exchange_failed` (`unified_code_exchange`, `META_API_ERROR`)
+
+When Meta rejects an OAuth callback Graph API request, the server logs only safe,
+validated fields under `[oauth] callback failure:` (never App Secret, tokens,
+authorization codes, cookies, OAuth state, or raw error messages):
+
+- `stage`, `errorCode`, `mode`, `status`: callback stage, fixed code (`META_API_ERROR`),
+  login mode (`unified` or `instagram`), and HTTP status.
+- `metaCode` / `metaSubCode`: positive integers from Meta's `error.code` and
+  `error.error_subcode`, when present.
+- `metaErrorType`: validated Meta error/exception class name from `error.type`
+  (or `error_type` on `api.instagram.com`), when present (for example `OAuthException`).
+- `metaTraceId`: validated opaque Meta `fbtrace_id` for Meta support lookups, when present.
+
+If `stage` is `unified_code_exchange` with HTTP `400` and `metaCode: 1`, verify first
+that `META_APP_ID` and `META_APP_SECRET` in Vercel are the **Meta** app's ID and
+secret from **App Settings → Basic** (not the Instagram App Secret, not the Client
+Token, and not wrapped in quotes), since the login dialog does not check
+`META_APP_SECRET`. Also confirm in the Meta App Dashboard that the `META_LOGIN_CONFIG_ID`
+configuration is valid, labeled **Instagram Login Compatible**, and configured for a
+**System-user access token (`SYSTEM_USER`)**. Do not paste secrets, tokens, codes, or
+cookies into logs or support requests — quote only `metaCode`, `metaSubCode`,
+`metaErrorType`, and `metaTraceId`.
+
 ### "Your Instagram session expired. Reconnect your account." (`INSTAGRAM_RECONNECT_REQUIRED`)
 
 The token expired or Meta rejected it. Instagram Login uses 60-day tokens; Unified Login system-user tokens may have no scheduled expiry but can still be revoked. Click

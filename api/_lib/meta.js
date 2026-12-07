@@ -74,7 +74,7 @@ function translateError(status, payload) {
     status,
     metaCode,
     subCode,
-    type: error.type,
+    type: error.type || payload?.error_type,
     traceId: error.fbtrace_id,
     userMessage,
   });
