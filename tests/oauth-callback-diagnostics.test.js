@@ -713,3 +713,87 @@ test('the settings error category distinguishes callback stages and rejects arbi
   assert.equal(getInstagramOAuthErrorMessage('toString'), getInstagramOAuthErrorMessage('unknown_reason'));
   assert.match(getInstagramOAuthErrorMessage('invalid_state'), /fresh connection/i);
 });
+
+test('temporary cookie diagnostics correlate attempts without exposing credentials', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalInfo = console.info;
+  const logs = [];
+  console.info = (...args) => logs.push(args.map(String).join(' '));
+  try {
+    const scenario = makeScenario();
+    const first = await invokeConnect({ host: 'app.instaflow.test' });
+    const second = await invokeConnect({ host: 'app.instaflow.test' });
+    const firstState = new URL(first.json.data.authorizeUrl).searchParams.get('state');
+    const secondState = new URL(second.json.data.authorizeUrl).searchParams.get('state');
+    const firstCookie = first.headers['set-cookie'].split(';')[0];
+    const secondCookie = second.headers['set-cookie'].split(';')[0];
+    const replacement = await invokeCallback({ state: firstState, code: scenario.code, cookie: secondCookie });
+    const missing = await invokeCallback({ state: firstState, code: scenario.code, cookie: '' });
+    const forged = await invokeCallback({ state: firstState, code: scenario.code, cookie: 'instaflow_oauth_state=forged-secret-value' });
+    assert.equal(callbackReason(replacement), 'invalid_state');
+    assert.equal(callbackReason(missing), 'invalid_state');
+    assert.equal(callbackReason(forged), 'invalid_state');
+    assert.equal(scenario.metaCalls.length, 0);
+    const success = await invokeCallback({ state: secondState, code: scenario.code, cookie: secondCookie });
+    assert.match(success.headers.location, /instagram=connected/);
+
+    const prefix = '[oauth] state cookie diagnostic: ';
+    const entries = logs.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+    assert.equal(entries.length, 6);
+    const [start1, start2, replaced, absent, invalid, completed] = entries;
+    assert.match(start1.attemptId, /^[a-f0-9]{32}$/);
+    assert.notEqual(start1.attemptId, start2.attemptId);
+    assert.equal(start1.startHostname, 'app.instaflow.test');
+    assert.equal(start1.startHostMatchesCallbackHost, false);
+    assert.equal(start1.startRequestWasSecure, true);
+    assert.equal(start1.cookieHeaderSet, true);
+    assert.deepEqual(start1.cookieAttributes, {
+      path: '/', maxAge: 600, httpOnly: true, sameSite: 'Lax', secure: true, domain: null,
+    });
+    assert.equal(replaced.attemptId, start1.attemptId);
+    assert.equal(replaced.callbackHostname, 'instaflow.test');
+    assert.equal(replaced.cookieReceived, true);
+    assert.equal(replaced.differentSignedAttemptCookie, true);
+    assert.ok(Number.isSafeInteger(replaced.elapsedMs) && replaced.elapsedMs >= 0);
+    assert.equal(replaced.startHostMatchesCallbackHost, false);
+    assert.equal(replaced.startRequestWasSecure, true);
+    assert.equal(absent.cookieReceived, false);
+    assert.equal(absent.differentSignedAttemptCookie, null);
+    assert.equal(invalid.differentSignedAttemptCookie, null);
+    assert.equal(completed.attemptId, start2.attemptId);
+    assert.equal(completed.differentSignedAttemptCookie, false);
+    for (const sensitive of [firstState, secondState, firstCookie, secondCookie, scenario.code,
+      'forged-secret-value', scenario.env.META_APP_SECRET, scenario.env.ENCRYPTION_KEY, 'valid-access-token', 'user-1']) {
+      assert.equal(logs.join('\n').includes(sensitive), false, 'diagnostic logs must not contain credentials or state');
+    }
+  } finally {
+    console.info = originalInfo;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('expired and invalid states cannot bypass validation through diagnostic verification', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalInfo = console.info;
+  const logs = [];
+  console.info = (...args) => logs.push(args.map(String).join(' '));
+  try {
+    const scenario = makeScenario();
+    const expired = createSignedState({ uid: 'user-1', attemptId: 'a'.repeat(32), t: Date.now() - 601000 });
+    const result = await invokeCallback({ state: expired, code: scenario.code });
+    assert.equal(callbackReason(result), 'invalid_state');
+    assert.equal(scenario.metaCalls.length, 0);
+    const diagnostic = JSON.parse(logs[0].slice('[oauth] state cookie diagnostic: '.length));
+    assert.equal(diagnostic.attemptId, 'a'.repeat(32));
+    assert.ok(diagnostic.elapsedMs >= 601000);
+    logs.length = 0;
+    const invalid = await invokeCallback({ state: `${expired}x`, code: scenario.code, cookie: '' });
+    assert.equal(callbackReason(invalid), 'invalid_state');
+    const invalidDiagnostic = JSON.parse(logs[0].slice('[oauth] state cookie diagnostic: '.length));
+    assert.equal(invalidDiagnostic.attemptId, undefined);
+    assert.equal(invalidDiagnostic.elapsedMs, undefined);
+  } finally {
+    console.info = originalInfo;
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -25,7 +25,7 @@ import { getEnv, scopesForMode } from '../../env.js';
 import { selectOne, insert, update } from '../../supabase.js';
 import { enforceRateLimit } from '../../rate-limit.js';
 import { createNotification, NOTIFICATION_TYPES } from '../../notifications.js';
-import { requestHostMatchesUrl, requestWasSecure } from '../../oauth-request-context.js';
+import { diagnosticHostname, requestHostMatchesUrl, requestWasSecure } from '../../oauth-request-context.js';
 
 const STATE_COOKIE = 'instaflow_oauth_state';
 
@@ -273,6 +273,28 @@ export default createHandler({
       const cookiePresent = Object.hasOwn(cookies, STATE_COOKIE);
       const cookieState = cookies[STATE_COOKIE];
       const cookieMatches = cookiePresent && cookieState === state;
+      // Temporary diagnostics only. A longer verification window makes expired
+      // attempts observable; the normal ten-minute validation below is unchanged.
+      const diagnosticState = verifySignedState(state, { maxAgeMs: 24 * 60 * 60 * 1000 });
+      const diagnosticCookie = cookiePresent && !cookieMatches
+        ? verifySignedState(cookieState, { maxAgeMs: 24 * 60 * 60 * 1000 }) : null;
+      const validAttemptId = (id) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+      const attemptId = validAttemptId(diagnosticState?.attemptId) ? diagnosticState.attemptId : undefined;
+      const otherAttemptId = validAttemptId(diagnosticCookie?.attemptId) ? diagnosticCookie.attemptId : undefined;
+      const elapsed = diagnosticState && Number.isSafeInteger(diagnosticState.t)
+        ? Date.now() - diagnosticState.t : undefined;
+      console.info('[oauth] state cookie diagnostic:', JSON.stringify({
+        event: 'callback', attemptId, callbackHostname: diagnosticHostname(req),
+        cookieReceived: cookiePresent,
+        // null means unknown, not evidence that no replacement occurred.
+        differentSignedAttemptCookie: cookieMatches ? false
+          : attemptId && otherAttemptId ? attemptId !== otherAttemptId : null,
+        elapsedMs: Number.isSafeInteger(elapsed) && elapsed >= 0 ? elapsed : undefined,
+        startHostMatchesCallbackHost: typeof diagnosticState?.startHostMatchesCallbackHost === 'boolean'
+          ? diagnosticState.startHostMatchesCallbackHost : undefined,
+        startRequestWasSecure: typeof diagnosticState?.startRequestWasSecure === 'boolean'
+          ? diagnosticState.startRequestWasSecure : undefined,
+      }));
       if (!cookieMatches) {
         // Verify only to derive safe booleans for diagnostics. A missing or
         // mismatched cookie still rejects the callback, regardless of whether
