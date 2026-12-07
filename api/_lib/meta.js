@@ -15,7 +15,7 @@ import { getEnv } from './env.js';
 const REQUEST_TIMEOUT_MS = 12_000;
 
 export class MetaApiError extends Error {
-  constructor(message, { status = 502, metaCode, subCode, type, traceId, userMessage } = {}) {
+  constructor(message, { status = 502, metaCode, subCode, type, traceId, userMessage, hasMetaUserTitle, hasMetaUserMessage } = {}) {
     super(message);
     this.name = 'MetaApiError';
     this.status = status;
@@ -24,6 +24,8 @@ export class MetaApiError extends Error {
     this.subCode = subCode;
     this.type = type;
     this.traceId = traceId;
+    this.hasMetaUserTitle = hasMetaUserTitle;
+    this.hasMetaUserMessage = hasMetaUserMessage;
     this.userMessage = userMessage || 'Instagram rejected the request.';
   }
 
@@ -76,6 +78,9 @@ function translateError(status, payload) {
     subCode,
     type: error.type || payload?.error_type,
     traceId: error.fbtrace_id,
+    // Provider text may echo credentials or codes; retain only its presence.
+    hasMetaUserTitle: typeof error.error_user_title === 'string' && error.error_user_title.trim().length > 0,
+    hasMetaUserMessage: typeof error.error_user_msg === 'string' && error.error_user_msg.trim().length > 0,
     userMessage,
   });
 }
