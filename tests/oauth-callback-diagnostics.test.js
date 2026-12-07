@@ -665,6 +665,26 @@ test('Meta callback diagnostics include validated error type, numeric subcode, a
   }
 });
 
+test('Meta user-facing details are reported only as presence, never as free text', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario({ failAt: 'unified_code_exchange', metaError: {
+      code: 1, type: 'OAuthException', fbtrace_id: 'Afw3nVfQTe6GmVSZ4o_gzoP',
+      error_user_title: 'oauth-code-do-not-log',
+      error_user_msg: 'secret-must-not-log',
+      message: 'secret-must-not-log',
+    } });
+    const { logs } = await captureErrors(() => invokeCallback(scenario));
+    const diagnostic = oauthDiagnostic(logs);
+    assert.equal(diagnostic.metaUserTitlePresent, true);
+    assert.equal(diagnostic.metaUserMessagePresent, true);
+    assert.equal(logs.join('\n').includes('secret-must-not-log'), false);
+    assert.equal(logs.join('\n').includes(scenario.code), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('Instagram Login token exchange preserves top-level error_type in safe diagnostics', async () => {
   const originalFetch = globalThis.fetch;
   try {

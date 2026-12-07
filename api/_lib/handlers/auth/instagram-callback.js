@@ -190,6 +190,11 @@ function logCallbackFailure(stage, error, mode, stateCookieContext) {
   if (metaSubCode !== undefined) diagnostic.metaSubCode = metaSubCode;
   if (metaErrorType !== undefined) diagnostic.metaErrorType = metaErrorType;
   if (metaTraceId !== undefined) diagnostic.metaTraceId = metaTraceId;
+  // Never log Meta-supplied free text, which can contain credentials or codes.
+  if (errorCode === 'META_API_ERROR') {
+    if (error?.hasMetaUserTitle === true) diagnostic.metaUserTitlePresent = true;
+    if (error?.hasMetaUserMessage === true) diagnostic.metaUserMessagePresent = true;
+  }
   if (supabaseStatus !== undefined) diagnostic.supabaseStatus = supabaseStatus;
   if (typeof supabaseCode === 'string' && /^[0-9A-Z]{5}$/.test(supabaseCode)) {
     diagnostic.supabaseCode = supabaseCode;

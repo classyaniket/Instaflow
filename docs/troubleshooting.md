@@ -101,8 +101,19 @@ authorization codes, cookies, OAuth state, or raw error messages):
 - `metaErrorType`: validated Meta error/exception class name from `error.type`
   (or `error_type` on `api.instagram.com`), when present (for example `OAuthException`).
 - `metaTraceId`: validated opaque Meta `fbtrace_id` for Meta support lookups, when present.
+- `metaUserTitlePresent` / `metaUserMessagePresent`: true if Meta provided a nonempty
+  user-facing title or message. Their text is deliberately not logged because it may
+  contain sensitive values.
 
-If `stage` is `unified_code_exchange` with HTTP `400` and `metaCode: 1`, verify first
+Meta code 1 is a generic unknown error, not evidence by itself of invalid credentials.
+The business-system-user example in Meta documentation omits `redirect_uri`, while
+InstaFlow includes the same URI used in its browser redirect authorization request.
+The example does not establish that omitting it is correct for this redirect flow.
+Do not retry an authorization code or change the exchange contract based on code 1
+alone; ask Meta support to investigate the trace, and confirm the login configuration
+and token type in the dashboard.
+
+If `stage` is `unified_code_exchange` with HTTP `400` and `metaCode: 1`, verify
 that `META_APP_ID` and `META_APP_SECRET` in Vercel are the **Meta** app's ID and
 secret from **App Settings → Basic** (not the Instagram App Secret, not the Client
 Token, and not wrapped in quotes), since the login dialog does not check
