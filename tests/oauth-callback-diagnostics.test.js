@@ -20,7 +20,7 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-function makeScenario({ mode = 'unified', failAt, accounts = [], failNotification = false } = {}) {
+function makeScenario({ mode = 'unified', failAt, accounts = [], failNotification = false, metaError } = {}) {
   const env = applyTestEnv({
     META_LOGIN_CONFIG_ID: mode === 'unified' ? '987654321' : undefined,
   });
@@ -57,7 +57,9 @@ function makeScenario({ mode = 'unified', failAt, accounts = [], failNotificatio
       const path = url.pathname;
       if (path.endsWith('/oauth/access_token')) {
         if (failAt === 'unified_code_exchange') {
-          return jsonResponse({ error: { message: metaErrorMessage, code: 190, error_subcode: 467 } }, 400);
+          return jsonResponse({
+            error: metaError ?? { message: metaErrorMessage, code: 190, error_subcode: 467 },
+          }, 400);
         }
         return jsonResponse({ access_token: 'test-unified-access-token' });
       }
@@ -566,6 +568,112 @@ test('OAuth diagnostic logs never include codes, tokens, cookies, state, or serv
       metaCode: 190,
       metaSubCode: 467,
     });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Meta callback diagnostics include validated error type, numeric subcode, and fbtrace_id without logging raw messages', async () => {
+  const cases = [
+    {
+      label: 'Meta error code 1 without subcode',
+      metaError: {
+        message: 'Error validating client secret. secret-must-not-log',
+        type: 'OAuthException',
+        code: 1,
+        fbtrace_id: 'Afw3nVfQTe6GmVSZ4o_gzoP',
+      },
+      expected: {
+        stage: 'unified_code_exchange',
+        errorCode: 'META_API_ERROR',
+        mode: 'unified',
+        status: 400,
+        metaCode: 1,
+        metaErrorType: 'OAuthException',
+        metaTraceId: 'Afw3nVfQTe6GmVSZ4o_gzoP',
+      },
+    },
+    {
+      label: 'Meta error with numeric string subcode and slash in fbtrace_id',
+      metaError: {
+        message: 'Raw Meta message secret-must-not-log',
+        type: 'GraphMethodException',
+        code: '100',
+        error_subcode: '36008',
+        fbtrace_id: 'EcbnYPgb/sm',
+      },
+      expected: {
+        stage: 'unified_code_exchange',
+        errorCode: 'META_API_ERROR',
+        mode: 'unified',
+        status: 400,
+        metaCode: 100,
+        metaSubCode: 36008,
+        metaErrorType: 'GraphMethodException',
+        metaTraceId: 'EcbnYPgb/sm',
+      },
+    },
+    {
+      label: 'drops invalid or secret-like type, subcode, and fbtrace_id values',
+      metaError: {
+        message: 'secret-must-not-log',
+        type: '0123456789abcdef0123456789abcdef',
+        code: 1,
+        error_subcode: 'not-a-number',
+        fbtrace_id: '0123456789abcdef0123456789abcdef',
+      },
+      expected: {
+        stage: 'unified_code_exchange',
+        errorCode: 'META_API_ERROR',
+        mode: 'unified',
+        status: 400,
+        metaCode: 1,
+      },
+    },
+    {
+      label: 'drops delimiter-bearing and oversized type and fbtrace_id values',
+      metaError: {
+        message: 'secret-must-not-log',
+        type: 'OAuthException|leaked=cookie',
+        code: 1,
+        error_subcode: 0,
+        fbtrace_id: `AQ${'a'.repeat(80)}`,
+      },
+      expected: {
+        stage: 'unified_code_exchange',
+        errorCode: 'META_API_ERROR',
+        mode: 'unified',
+        status: 400,
+        metaCode: 1,
+      },
+    },
+  ];
+
+  for (const { label, metaError, expected } of cases) {
+    const originalFetch = globalThis.fetch;
+    try {
+      const scenario = makeScenario({ failAt: 'unified_code_exchange', metaError });
+      const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+      assert.equal(callbackReason(result), 'token_exchange_failed', label);
+      assert.equal(logs.join('\n').includes('secret-must-not-log'), false, label);
+      assert.equal(logs.join('\n').includes('0123456789abcdef0123456789abcdef'), false, label);
+      assert.equal(logs.join('\n').includes('leaked=cookie'), false, label);
+      assert.deepEqual(oauthDiagnostic(logs), expected, label);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+test('Instagram Login token exchange preserves top-level error_type in safe diagnostics', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const scenario = makeScenario({ mode: 'instagram', failAt: 'instagram_code_exchange' });
+    const { result, logs } = await captureErrors(() => invokeCallback(scenario));
+    assert.equal(callbackReason(result), 'token_exchange_failed');
+    const diagnostic = oauthDiagnostic(logs);
+    assert.equal(diagnostic.metaErrorType, 'OAuthException');
+    assert.equal(diagnostic.metaTraceId, undefined);
   } finally {
     globalThis.fetch = originalFetch;
   }

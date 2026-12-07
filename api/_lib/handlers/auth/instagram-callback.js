@@ -117,17 +117,45 @@ function safeCallbackErrorCode(error) {
     : 'UNEXPECTED_ERROR';
 }
 
+// Meta exception/error class names (e.g. OAuthException, GraphMethodException,
+// IGApiException, OAuthPermissionsException). Restricting the suffix prevents
+// arbitrary text, hex secrets, tokens, cookies, or state from ever being logged.
+const SAFE_META_ERROR_TYPE_PATTERN = /^(?:[A-Za-z][A-Za-z0-9]{0,48})?(?:Exception|Error)$/;
+
+// Meta's opaque per-request `fbtrace_id` (typically 11- or 23-char base64/base64url
+// tokens such as `EJplcsCHuLu`, `EcbnYPgb/sm`, or `Afw3nVfQTe6GmVSZ4o_gzoP`).
+// Rejects whitespace, delimiters (`=`, `.`, `|`, `:`, `;`, `?`, `&`), long OAuth
+// codes/tokens, and 32-char lowercase hex strings matching app secrets.
+const SAFE_META_TRACE_ID_PATTERN = /^[A-Za-z0-9_+/-]{6,48}$/;
+const HEX_APP_SECRET_PATTERN = /^[0-9a-f]{32}$/;
+
 function safeInteger(value, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
     ? value
     : undefined;
 }
 
+function safeMetaErrorType(value) {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return SAFE_META_ERROR_TYPE_PATTERN.test(trimmed) ? trimmed : undefined;
+}
+
+function safeMetaTraceId(value) {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!SAFE_META_TRACE_ID_PATTERN.test(trimmed) || HEX_APP_SECRET_PATTERN.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 /** Logs stage and allowlisted codes only; never serializes the error object. */
 function logCallbackFailure(stage, error, mode, stateCookieContext) {
+  const errorCode = safeCallbackErrorCode(error);
   const diagnostic = {
     stage,
-    errorCode: safeCallbackErrorCode(error),
+    errorCode,
   };
   if (mode === 'instagram' || mode === 'unified') diagnostic.mode = mode;
 
@@ -152,12 +180,16 @@ function logCallbackFailure(stage, error, mode, stateCookieContext) {
   const status = safeInteger(error?.status, { min: 100, max: 599 });
   const metaCode = safeInteger(error?.metaCode, { min: 1 });
   const metaSubCode = safeInteger(error?.subCode, { min: 1 });
+  const metaErrorType = errorCode === 'META_API_ERROR' ? safeMetaErrorType(error?.type) : undefined;
+  const metaTraceId = errorCode === 'META_API_ERROR' ? safeMetaTraceId(error?.traceId) : undefined;
   const supabaseStatus = safeInteger(error?.details?.supabaseStatus, { min: 100, max: 599 });
   const supabaseCode = error?.details?.supabaseCode;
 
   if (status !== undefined) diagnostic.status = status;
   if (metaCode !== undefined) diagnostic.metaCode = metaCode;
   if (metaSubCode !== undefined) diagnostic.metaSubCode = metaSubCode;
+  if (metaErrorType !== undefined) diagnostic.metaErrorType = metaErrorType;
+  if (metaTraceId !== undefined) diagnostic.metaTraceId = metaTraceId;
   if (supabaseStatus !== undefined) diagnostic.supabaseStatus = supabaseStatus;
   if (typeof supabaseCode === 'string' && /^[0-9A-Z]{5}$/.test(supabaseCode)) {
     diagnostic.supabaseCode = supabaseCode;
